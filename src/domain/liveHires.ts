@@ -1,0 +1,139 @@
+import { VACANT_PATTERN } from '../config/sfuConfig.ts';
+import { isVacantName, normalizeKey } from './buildOrgAndJoin.ts';
+import type { DmOwnEntry } from '../remote/snapshotCodec.ts';
+import type { RemoteHireRow } from '../remote/sheetsApi.ts';
+import type { HireRecord, ParsedDataset } from '../types/domain.ts';
+
+export type LiveHireConflictKind =
+  | 'vacant_again'
+  | 'different_name'
+  | 'missing'
+  | 'dm_mismatch';
+
+export interface LiveHireConflict {
+  hire: RemoteHireRow;
+  kind: LiveHireConflictKind;
+  sheetNameNow?: string;
+  dmOwnNames?: string[];
+}
+
+export function looseName(value: string): string {
+  return value.replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+/**
+ * Cleans a sheet name the exact same way Apps Script Write.js does.
+ */
+export function cleanSheetName(raw: string): string {
+  return raw.replace(/[\x00-\x1F\x7F]/g, '').replace(/\s+/g, ' ').trim();
+}
+
+export function validateClientSheetName(raw: string): string | null {
+  const cleaned = cleanSheetName(raw);
+  if (!cleaned) return 'Sheet name cannot be empty.';
+  if (cleaned.length > 120) return 'Sheet name must be at most 120 characters.';
+  if (VACANT_PATTERN.test(cleaned)) {
+    return 'Sheet name cannot contain "vac" / "vacant".';
+  }
+  if (/^[=+\-@]/.test(cleaned)) {
+    return 'Sheet name cannot start with =, +, -, or @.';
+  }
+  return null;
+}
+
+/**
+ * Pre-fills the CRM sheet name by replacing only the vacant word inside the
+ * current CRM name (e.g. "Cairo east B_Vacant_C2" -> "Cairo east B_Ahmed Ali_C2").
+ */
+export function prefillHireName(currentSheetName: string, personName: string): string {
+  const cleanPerson = cleanSheetName(personName);
+  if (!cleanPerson) return currentSheetName;
+
+  const vacantWordRe = /(?:vacancy|vacant|vac)/i;
+  if (vacantWordRe.test(currentSheetName)) {
+    return currentSheetName.replace(vacantWordRe, cleanPerson);
+  }
+  return cleanPerson;
+}
+
+/**
+ * Replaces the old filled_in_file rule in live mode.
+ * The sheet is the source of truth:
+ *  - In sync: sheet's current name equals Hires.sheetName (ignoring case/extra spaces),
+ *    and for DMs, own rows (if any) agree with Hires.sheetName.
+ *  - Conflict: vacant_again, different_name, missing, or dm_mismatch.
+ */
+export function detectLiveHireConflicts(
+  dataset: ParsedDataset,
+  dmOwn: Record<string, DmOwnEntry>,
+  remoteHires: RemoteHireRow[],
+): {
+  conflicts: LiveHireConflict[];
+  inSyncByUsername: Record<string, HireRecord>;
+} {
+  const conflicts: LiveHireConflict[] = [];
+  const inSyncByUsername: Record<string, HireRecord> = {};
+
+  for (const hire of remoteHires) {
+    if (hire.status !== 'active') continue;
+    const key = normalizeKey(hire.positionUsername);
+    const node = dataset.positionsById[key];
+
+    if (!node) {
+      conflicts.push({ hire, kind: 'missing' });
+      continue;
+    }
+
+    const expected = looseName(hire.sheetName);
+    const actual = looseName(node.displayName);
+
+    if (isVacantName(node.displayName)) {
+      conflicts.push({
+        hire,
+        kind: 'vacant_again',
+        sheetNameNow: node.displayName,
+      });
+      continue;
+    }
+
+    if (actual !== expected) {
+      conflicts.push({
+        hire,
+        kind: 'different_name',
+        sheetNameNow: node.displayName,
+      });
+      continue;
+    }
+
+    if (hire.level === 'DM') {
+      const own = dmOwn[key];
+      if (own && own.names.length > 0) {
+        const mismatched = own.names.some((n) => looseName(n) !== expected);
+        if (mismatched) {
+          conflicts.push({
+            hire,
+            kind: 'dm_mismatch',
+            sheetNameNow: node.displayName,
+            dmOwnNames: own.names,
+          });
+          continue;
+        }
+      }
+    }
+
+    // In sync: expose badge details (salary stays 0 for viewer / when stripped)
+    inSyncByUsername[key] = {
+      positionUsername: key,
+      level: hire.level,
+      employeeName: hire.employeeName,
+      hiringDate: hire.hiringDate,
+      salaryEgp: hire.salaryEGP ?? 0,
+      yearsOfExperience: hire.yearsOfExperience,
+      createdAt: hire.createdAt,
+      updatedAt: hire.updatedAt,
+      archived: false,
+    };
+  }
+
+  return { conflicts, inSyncByUsername };
+}

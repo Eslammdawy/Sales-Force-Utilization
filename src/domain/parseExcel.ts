@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import {
+  ACCEPTED_SALES_SHEETS,
   EXCLUDED_BUM_NAMES,
   REQUIRED_FF_COLUMNS,
   REQUIRED_FF_SHEET,
@@ -16,8 +17,27 @@ import { validateRequiredColumns } from './schemas.ts';
 
 const EXCLUDED_BUM_SET = new Set<string>(EXCLUDED_BUM_NAMES);
 
-function cellToString(value: unknown): string {
+type CellKind = 'text' | 'month' | 'day';
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+function dateToSerial(date: Date): number {
+  const utc = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  return Math.round((utc - Date.UTC(1899, 11, 30)) / 86400000);
+}
+
+function cellToString(value: unknown, kind: CellKind = 'text'): string {
   if (value === null || value === undefined) return '';
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    const y = value.getFullYear();
+    const m = pad2(value.getMonth() + 1);
+    const d = pad2(value.getDate());
+    if (kind === 'month') return `${y}${m}`;
+    if (kind === 'day') return `${y}${m}${d}`;
+    return String(dateToSerial(value));
+  }
   if (typeof value === 'string') return value.trim();
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) return '';
@@ -33,6 +53,9 @@ function cellToNumber(value: unknown): number {
   if (value === null || value === undefined || value === '') return 0;
   if (typeof value === 'number') {
     return Number.isFinite(value) ? value : 0;
+  }
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return dateToSerial(value);
   }
   const cleaned = String(value).trim().replace(/,/g, '');
   if (!cleaned) return 0;
@@ -64,7 +87,14 @@ function detectDominantDate(dates: Map<string, number>): string | null {
 }
 
 export function parseFFAllocationBuffer(buffer: ArrayBuffer): ParseFFResult {
-  const workbook = XLSX.read(buffer, { type: 'array', dense: true });
+  const workbook = XLSX.read(buffer, {
+    type: 'array',
+    dense: true,
+    cellDates: true,
+    cellText: false,
+    cellHTML: false,
+    cellFormula: false,
+  });
   const sheet = workbook.Sheets[REQUIRED_FF_SHEET];
   if (!sheet) {
     throw new Error(
@@ -83,7 +113,7 @@ export function parseFFAllocationBuffer(buffer: ArrayBuffer): ParseFFResult {
   }
 
   const headerRow = matrix[0] ?? [];
-  const trimmedHeaders = headerRow.map(cellToString);
+  const trimmedHeaders = headerRow.map((v) => cellToString(v));
   validateRequiredColumns(trimmedHeaders, REQUIRED_FF_COLUMNS, REQUIRED_FF_SHEET);
 
   const idx = buildHeaderIndex(headerRow);
@@ -140,7 +170,7 @@ export function parseFFAllocationBuffer(buffer: ArrayBuffer): ParseFFResult {
       continue;
     }
 
-    const date = cellToString(raw[iDate]);
+    const date = cellToString(raw[iDate], 'month');
     if (date) {
       dateCounts.set(date, (dateCounts.get(date) ?? 0) + 1);
     }
@@ -152,7 +182,7 @@ export function parseFFAllocationBuffer(buffer: ArrayBuffer): ParseFFResult {
       line: cellToString(raw[iLine]),
       share: cellToNumber(raw[iShare]),
       date,
-      hiringDate: cellToString(raw[iHiringDate]),
+      hiringDate: cellToString(raw[iHiringDate], 'day'),
       emp1Code: cellToString(raw[iEmp1Code]),
       emp1Name: cellToString(raw[iEmp1Name]),
       emp1Username: cellToString(raw[iEmp1Username]),
@@ -177,11 +207,22 @@ export function parseFFAllocationBuffer(buffer: ArrayBuffer): ParseFFResult {
 }
 
 export function parseSalesBuffer(buffer: ArrayBuffer): ParseSalesResult {
-  const workbook = XLSX.read(buffer, { type: 'array', dense: true });
-  const sheet = workbook.Sheets[REQUIRED_SALES_SHEET];
+  const workbook = XLSX.read(buffer, {
+    type: 'array',
+    dense: true,
+    cellDates: true,
+    cellText: false,
+    cellHTML: false,
+    cellFormula: false,
+  });
+  const matchedSheetName = ACCEPTED_SALES_SHEETS.find(
+    (name) => workbook.Sheets[name] !== undefined,
+  );
+  const sheet = matchedSheetName ? workbook.Sheets[matchedSheetName] : undefined;
+  const activeSheetName = matchedSheetName ?? REQUIRED_SALES_SHEET;
   if (!sheet) {
     throw new Error(
-      `Workbook is missing required sheet "${REQUIRED_SALES_SHEET}". Found: ${workbook.SheetNames.join(', ')}`,
+      `Workbook is missing required sheet "${REQUIRED_SALES_SHEET}" (or "Sales"). Found: ${workbook.SheetNames.join(', ')}`,
     );
   }
 
@@ -192,22 +233,22 @@ export function parseSalesBuffer(buffer: ArrayBuffer): ParseSalesResult {
   });
 
   if (matrix.length === 0) {
-    throw new Error(`Sheet "${REQUIRED_SALES_SHEET}" is empty.`);
+    throw new Error(`Sheet "${activeSheetName}" is empty.`);
   }
 
   const headerRow = matrix[0] ?? [];
-  const trimmedHeaders = headerRow.map(cellToString);
+  const trimmedHeaders = headerRow.map((v) => cellToString(v));
   validateRequiredColumns(
     trimmedHeaders,
     REQUIRED_SALES_COLUMNS,
-    REQUIRED_SALES_SHEET,
+    activeSheetName,
   );
 
   const idx = buildHeaderIndex(headerRow);
   const col = (name: string): number => {
     const found = idx.get(name);
     if (found === undefined) {
-      throw new Error(`Missing column "${name}" in "${REQUIRED_SALES_SHEET}"`);
+      throw new Error(`Missing column "${name}" in "${activeSheetName}"`);
     }
     return found;
   };
@@ -235,7 +276,7 @@ export function parseSalesBuffer(buffer: ArrayBuffer): ParseSalesResult {
     if (!raw || raw.length === 0) continue;
     rawRowCount++;
 
-    const date = cellToString(raw[iDate]);
+    const date = cellToString(raw[iDate], 'month');
     if (date) {
       dateCounts.set(date, (dateCounts.get(date) ?? 0) + 1);
     }

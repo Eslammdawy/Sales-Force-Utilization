@@ -1,13 +1,17 @@
 import { useEffect } from 'react';
 import { AlertCircle, Loader2, X } from 'lucide-react';
+import { AccessKeyGate } from './components/AccessKeyGate.tsx';
 import { DataQualityDrawer } from './components/DataQualityDrawer.tsx';
 import { EmptyState } from './components/EmptyState.tsx';
 import { ExportImportModal } from './components/ExportImportModal.tsx';
 import { Header } from './components/Header.tsx';
 import { HireConflictModal } from './components/HireConflictModal.tsx';
+import { LegacyMigrationModal } from './components/LegacyMigrationModal.tsx';
 import { LocalHiresDrawer } from './components/LocalHiresDrawer.tsx';
 import { OrgTreeCanvas } from './components/OrgTreeCanvas.tsx';
 import { PositionDetailModal } from './components/PositionDetailModal.tsx';
+import { PreviewBanner } from './components/PreviewBanner.tsx';
+import { SyncStatusBar } from './components/SyncStatusBar.tsx';
 import { UploadConfirmModal } from './components/UploadConfirmModal.tsx';
 import { UtilizationGaugeRow } from './components/UtilizationGaugeRow.tsx';
 import { useSfuStore } from './store/sfuStore.ts';
@@ -62,16 +66,35 @@ export default function App() {
   const uploadMessage = useSfuStore((s) => s.uploadMessage);
   const dataset = useSfuStore((s) => s.dataset);
   const error = useSfuStore((s) => s.error);
+  const backendMode = useSfuStore((s) => s.backendMode);
+  const accessKey = useSfuStore((s) => s.accessKey);
   const hydrate = useSfuStore((s) => s.hydrate);
+  const syncFromSheets = useSfuStore((s) => s.syncFromSheets);
   const clearError = useSfuStore((s) => s.clearError);
 
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
 
+  // Recheck version when window regains focus in live mode
+  useEffect(() => {
+    if (backendMode !== 'live' || !accessKey) return;
+    const onFocus = () => {
+      void syncFromSheets({ silent: true });
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [backendMode, accessKey, syncFromSheets]);
+
+  if (!isHydrating && backendMode === 'live' && !accessKey) {
+    return <AccessKeyGate />;
+  }
+
   return (
     <div className="h-screen min-h-[640px] flex flex-col overflow-x-hidden overflow-y-auto bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <Header />
+      <SyncStatusBar />
+      <PreviewBanner />
 
       {error && (
         <div
@@ -132,6 +155,7 @@ export default function App() {
       <DataQualityDrawer />
       <ExportImportModal />
       <UploadConfirmModal />
+      <LegacyMigrationModal />
     </div>
   );
 }

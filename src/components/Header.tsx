@@ -25,6 +25,9 @@ export function Header() {
 
   const isUploading = useSfuStore((s) => s.isUploading);
   const uploadMessage = useSfuStore((s) => s.uploadMessage);
+  const backendMode = useSfuStore((s) => s.backendMode);
+  const viewMode = useSfuStore((s) => s.viewMode);
+  const role = useSfuStore((s) => s.role);
   const structureMonths = useSfuStore((s) => s.structureMonths);
   const salesMonths = useSfuStore((s) => s.salesMonths);
   const resolvedPair = useSfuStore((s) => s.resolvedPair);
@@ -32,10 +35,16 @@ export function Header() {
   const dataset = useSfuStore((s) => s.dataset);
   const metrics = useSfuStore((s) => s.metrics);
   const hiresByUsername = useSfuStore((s) => s.hiresByUsername);
+  const remoteHires = useSfuStore((s) => s.remoteHires);
   const hireConflicts = useSfuStore((s) => s.hireConflicts);
+  const liveHireConflicts = useSfuStore((s) => s.liveHireConflicts);
   const selectedLines = useSfuStore((s) => s.selectedLines);
   const focusedLevel = useSfuStore((s) => s.focusedLevel);
   const theme = useSfuStore((s) => s.theme);
+
+  const isLive = backendMode === 'live';
+  const isPreview = isLive && viewMode === 'preview';
+  const isViewer = isLive && role === 'viewer';
 
   const startUpload = useSfuStore((s) => s.startUpload);
   const selectStructureMonth = useSfuStore((s) => s.selectStructureMonth);
@@ -52,8 +61,19 @@ export function Header() {
   const toggleTheme = useSfuStore((s) => s.toggleTheme);
 
   const allHires = Object.values(hiresByUsername);
-  const activeHireCount = allHires.filter((h) => !h.archived).length;
-  const hasArchivedHires = allHires.some((h) => Boolean(h.archived));
+  const activeHireCount = isLive
+    ? remoteHires.filter((h) => h.status === 'active').length
+    : allHires.filter((h) => !h.archived).length;
+  const hasArchivedHires = isLive
+    ? remoteHires.some((h) => h.status !== 'active')
+    : allHires.some((h) => Boolean(h.archived));
+  const visibleConflictCount = isLive
+    ? isPreview || isViewer
+      ? 0
+      : liveHireConflicts.length
+    : resolvedPair.isLatestStructureMonth
+      ? hireConflicts.length
+      : 0;
 
   const dqAlertCount = dataset
     ? (dataset.dataQuality.monthMismatch ? 1 : 0) +
@@ -92,7 +112,9 @@ export function Header() {
                 Sales Force Utilization
               </h1>
               <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight">
-                Egypt Pharma SFE · Browser-Local App
+                {isLive
+                  ? 'Egypt Pharma SFE · Google Sheets Sync'
+                  : 'Egypt Pharma SFE · Browser-Local App'}
               </p>
             </div>
           </div>
@@ -192,7 +214,7 @@ export function Header() {
             className="inline-flex items-center gap-1.5 h-8 rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-700 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
           >
             <Upload className="h-3.5 w-3.5" />
-            Upload Structure
+            {isLive ? 'Preview Structure' : 'Upload Structure'}
           </button>
 
           <button
@@ -202,20 +224,20 @@ export function Header() {
             className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/60 px-3 text-xs font-semibold text-indigo-700 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
           >
             <Upload className="h-3.5 w-3.5" />
-            Upload Sales
+            {isLive ? 'Preview Sales' : 'Upload Sales'}
           </button>
 
-          {resolvedPair.isLatestStructureMonth && hireConflicts.length > 0 && (
+          {visibleConflictCount > 0 && (
             <button
               type="button"
               onClick={() => setConflictModalOpen(true)}
               className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-amber-400 dark:border-amber-600 bg-amber-100 dark:bg-amber-950/70 px-2.5 text-xs font-semibold text-amber-950 dark:text-amber-200 hover:bg-amber-200 dark:hover:bg-amber-900/70 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-              title="Resolve conflicts between local hires and the latest structure file"
+              title="Resolve hire conflicts"
             >
               <AlertTriangle className="h-3.5 w-3.5 text-amber-700 dark:text-amber-400" />
               <span>Conflicts</span>
               <span className="rounded-full bg-amber-600 px-1.5 py-0.5 text-[10px] font-bold text-white tabular-nums leading-none">
-                {hireConflicts.length}
+                {visibleConflictCount}
               </span>
             </button>
           )}
@@ -256,7 +278,7 @@ export function Header() {
             )}
           </button>
 
-          <DataManagerPopover />
+          {!isLive && <DataManagerPopover />}
 
           <button
             type="button"
@@ -287,27 +309,29 @@ export function Header() {
       {/* Filter bar */}
       {dataset && metrics && (
         <div className="flex flex-wrap items-center gap-2.5 px-4 py-2 bg-white dark:bg-slate-900">
-          {/* Month selector beside Line filter */}
-          <div className="flex items-center gap-1.5">
-            <label
-              htmlFor="month-selector"
-              className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide"
-            >
-              Month
-            </label>
-            <select
-              id="month-selector"
-              value={resolvedPair.activeStructureMonth ?? ''}
-              onChange={(e) => void selectStructureMonth(e.target.value)}
-              className="h-8 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 cursor-pointer"
-            >
-              {structureMonths.map((s) => (
-                <option key={s.month} value={s.month}>
-                  {formatMonthLabel(s.month)} ({s.month})
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* Month selector beside Line filter (hidden in live mode) */}
+          {!isLive && (
+            <div className="flex items-center gap-1.5">
+              <label
+                htmlFor="month-selector"
+                className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide"
+              >
+                Month
+              </label>
+              <select
+                id="month-selector"
+                value={resolvedPair.activeStructureMonth ?? ''}
+                onChange={(e) => void selectStructureMonth(e.target.value)}
+                className="h-8 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 cursor-pointer"
+              >
+                {structureMonths.map((s) => (
+                  <option key={s.month} value={s.month}>
+                    {formatMonthLabel(s.month)} ({s.month})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* Line multi-select */}
           <LineMultiSelect
@@ -318,8 +342,8 @@ export function Header() {
             onClear={clearLines}
           />
 
-          {/* Optional Sales month override */}
-          {salesMonths.length > 0 && (
+          {/* Optional Sales month override (hidden in live mode) */}
+          {!isLive && salesMonths.length > 0 && (
             <div className="flex items-center gap-1.5">
               <label
                 htmlFor="sales-override-selector"

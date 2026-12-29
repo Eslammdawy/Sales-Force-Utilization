@@ -2,18 +2,34 @@ import Dexie, { type Table } from 'dexie';
 import { normalizeKey } from '../domain/buildOrgAndJoin.ts';
 import type {
   HireRecord,
+  ParseFFResult,
+  ParseSalesResult,
   PersistedDataset,
   SalesSnapshot,
   SnapshotSummary,
   StructureSnapshot,
 } from '../types/domain.ts';
+import type { DmOwnEntry } from '../remote/snapshotCodec.ts';
 import type { SfuRepository } from './types.ts';
+
+/** Latest synced Google Sheets snapshot cached offline. NEVER holds salaries or hires. */
+export interface LiveCacheRecord {
+  id: 'current';
+  version: string;
+  allocationMonth: string | null;
+  salesMonth: string | null;
+  syncedAt: string;
+  ffResult: ParseFFResult;
+  salesResult: ParseSalesResult | null;
+  dmOwn: Record<string, DmOwnEntry>;
+}
 
 class SfuDatabase extends Dexie {
   datasets!: Table<PersistedDataset, 'current'>;
   structureSnapshots!: Table<StructureSnapshot, string>;
   salesSnapshots!: Table<SalesSnapshot, string>;
   hires!: Table<HireRecord, string>;
+  liveCache!: Table<LiveCacheRecord, 'current'>;
 
   constructor() {
     super('sfu_db');
@@ -26,6 +42,13 @@ class SfuDatabase extends Dexie {
       structureSnapshots: 'month',
       salesSnapshots: 'month',
       hires: 'positionUsername, level, archived',
+    });
+    this.version(3).stores({
+      datasets: 'id',
+      structureSnapshots: 'month',
+      salesSnapshots: 'month',
+      hires: 'positionUsername, level, archived',
+      liveCache: 'id',
     });
   }
 }
@@ -154,6 +177,19 @@ export class DexieSfuRepository implements SfuRepository {
         await this.db.hires.bulkPut(normalized);
       }
     });
+  }
+
+  async getLiveCache(): Promise<LiveCacheRecord | null> {
+    const found = await this.db.liveCache.get('current');
+    return found ?? null;
+  }
+
+  async saveLiveCache(record: Omit<LiveCacheRecord, 'id'>): Promise<void> {
+    await this.db.liveCache.put({ ...record, id: 'current' });
+  }
+
+  async clearLiveCache(): Promise<void> {
+    await this.db.liveCache.delete('current');
   }
 }
 

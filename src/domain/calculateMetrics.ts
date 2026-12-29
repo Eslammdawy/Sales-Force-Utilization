@@ -56,7 +56,9 @@ export function computeDashboardMetrics(
   dataset: ParsedDataset,
   selectedLines: string[],
   hiresByUsername: Record<string, HireRecord>,
+  options?: { mode?: 'overlay' | 'sheet' },
 ): DashboardMetricsResult {
+  const sheetMode = options?.mode === 'sheet';
   const hasLineFilter = selectedLines.length > 0;
   const lineFilterSet = new Set(selectedLines);
 
@@ -105,8 +107,8 @@ export function computeDashboardMetrics(
 
     const hire = activeHires.get(node.id);
     const isNewHire = Boolean(hire);
-    const isVacant = isNewHire ? false : node.isFileVacant;
-    const displayName = hire ? hire.employeeName : node.displayName;
+    const isVacant = sheetMode ? node.isFileVacant : isNewHire ? false : node.isFileVacant;
+    const displayName = sheetMode ? node.displayName : hire ? hire.employeeName : node.displayName;
     const lines = filteredLinesById.get(node.id) ?? node.lines;
 
     const lvlBucket = levelCounts[node.level];

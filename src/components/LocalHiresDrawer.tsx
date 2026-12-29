@@ -24,11 +24,19 @@ import {
 type DrawerTab = 'active' | 'archived';
 
 export function LocalHiresDrawer() {
+  const backendMode = useSfuStore((s) => s.backendMode);
+  const role = useSfuStore((s) => s.role);
+  const remoteHires = useSfuStore((s) => s.remoteHires);
+  const liveHireConflicts = useSfuStore((s) => s.liveHireConflicts);
+  const removeLiveHire = useSfuStore((s) => s.removeLiveHire);
   const hiresDrawerOpen = useSfuStore((s) => s.hiresDrawerOpen);
   const hiresByUsername = useSfuStore((s) => s.hiresByUsername);
   const hireConflicts = useSfuStore((s) => s.hireConflicts);
   const dataset = useSfuStore((s) => s.dataset);
   const resolvedPair = useSfuStore((s) => s.resolvedPair);
+
+  const isLive = backendMode === 'live';
+  const isViewer = isLive && role === 'viewer';
 
   const setHiresDrawerOpen = useSfuStore((s) => s.setHiresDrawerOpen);
   const setExportModalOpen = useSfuStore((s) => s.setExportModalOpen);
@@ -46,32 +54,62 @@ export function LocalHiresDrawer() {
   const [levelFilter, setLevelFilter] = useState<OrgLevel | 'ALL'>('ALL');
   const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Reset sensitive salary visibility & delete confirmation whenever drawer closes
   useEffect(() => {
     if (!hiresDrawerOpen) {
       setRevealedIds(new Set());
       setConfirmDeleteId(null);
+      setActionError(null);
     }
   }, [hiresDrawerOpen]);
 
   const conflictMap = useMemo(() => {
     const map = new Map<string, string>();
-    for (const c of hireConflicts) {
-      map.set(c.positionUsername, c.kind);
+    if (isLive) {
+      for (const c of liveHireConflicts) {
+        map.set(c.hire.positionUsername, c.kind);
+      }
+    } else {
+      for (const c of hireConflicts) {
+        map.set(c.positionUsername, c.kind);
+      }
     }
     return map;
-  }, [hireConflicts]);
+  }, [isLive, liveHireConflicts, hireConflicts]);
 
   const { activeHires, archivedHires } = useMemo(() => {
-    const all = Object.values(hiresByUsername).sort((a, b) =>
-      b.updatedAt.localeCompare(a.updatedAt),
-    );
+    if (isLive) {
+      const sorted = [...remoteHires].sort((a, b) =>
+        b.updatedAt.localeCompare(a.updatedAt),
+      );
+      const mapRow = (r: (typeof sorted)[number]) => ({
+        hireId: r.hireId,
+        positionUsername: r.positionUsername,
+        level: r.level,
+        employeeName: r.employeeName,
+        hiringDate: r.hiringDate,
+        salaryEgp: r.salaryEGP ?? 0,
+        yearsOfExperience: r.yearsOfExperience,
+        createdAt: r.createdAt,
+        updatedAt: r.updatedAt,
+        archived: r.status !== 'active',
+        status: r.status,
+      });
+      return {
+        activeHires: sorted.filter((h) => h.status === 'active').map(mapRow),
+        archivedHires: sorted.filter((h) => h.status !== 'active').map(mapRow),
+      };
+    }
+    const all = Object.values(hiresByUsername)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .map((h) => ({ ...h, hireId: h.positionUsername, status: h.archived ? 'archived' : 'active' }));
     return {
       activeHires: all.filter((h) => !h.archived),
       archivedHires: all.filter((h) => Boolean(h.archived)),
     };
-  }, [hiresByUsername]);
+  }, [isLive, remoteHires, hiresByUsername]);
 
   const visibleHires = useMemo(() => {
     const source = tab === 'active' ? activeHires : archivedHires;
@@ -119,11 +157,12 @@ export function LocalHiresDrawer() {
               </div>
               <div>
                 <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                  Local Hires Registry
+                  {isLive ? 'Hires Registry (Google Sheets)' : 'Local Hires Registry'}
                 </h2>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Stored separately from imported Excel snapshots, keyed by
-                  position username.
+                  {isLive
+                    ? 'Live records from the Hires tab in Google Sheets. Never cached in IndexedDB.'
+                    : 'Stored separately from imported Excel snapshots, keyed by position username.'}
                 </p>
               </div>
             </div>
@@ -174,7 +213,7 @@ export function LocalHiresDrawer() {
                   : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200',
               )}
             >
-              Archived ({archivedHires.length})
+              {isLive ? `Closed / Removed (${archivedHires.length})` : `Archived (${archivedHires.length})`}
             </button>
           </div>
         </div>
@@ -213,6 +252,14 @@ export function LocalHiresDrawer() {
 
         {/* List */}
         <div className="flex-1 overflow-y-auto p-5 space-y-3 bg-slate-50/40 dark:bg-slate-950/40">
+          {actionError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50 px-3 py-2 text-xs text-red-700 dark:text-red-300"
+            >
+              {actionError}
+            </div>
+          )}
           {visibleHires.length === 0 ? (
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-xs text-slate-500 dark:text-slate-400">
               {tab === 'active'
@@ -226,13 +273,14 @@ export function LocalHiresDrawer() {
           ) : (
             visibleHires.map((hire) => {
               const id = hire.positionUsername;
-              const isRevealed = revealedIds.has(id);
-              const isConfirming = confirmDeleteId === id;
+              const rowKey = hire.hireId;
+              const isRevealed = revealedIds.has(rowKey);
+              const isConfirming = confirmDeleteId === rowKey;
               const positionNode = dataset?.positionsById[id];
               const isLocalOverride = Boolean(
-                !hire.archived && positionNode && !positionNode.isFileVacant,
+                !isLive && !hire.archived && positionNode && !positionNode.isFileVacant,
               );
-              const hasConflict = conflictMap.has(id);
+              const hasConflict = !hire.archived && conflictMap.has(id);
               const canViewInTree = Boolean(
                 !hire.archived &&
                   positionNode &&
@@ -241,7 +289,7 @@ export function LocalHiresDrawer() {
 
               return (
                 <div
-                  key={id}
+                  key={rowKey}
                   className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 space-y-2.5 shadow-xs"
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -278,7 +326,7 @@ export function LocalHiresDrawer() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 text-[11px]">
+                  <div className={cn('grid gap-2 text-[11px]', isViewer ? 'grid-cols-2' : 'grid-cols-3')}>
                     <div className="rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700 px-2.5 py-1.5">
                       <span className="block text-[9.5px] text-slate-400 font-medium">
                         Hiring Date
@@ -295,36 +343,38 @@ export function LocalHiresDrawer() {
                         {hire.yearsOfExperience} yrs
                       </span>
                     </div>
-                    <div className="rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700 px-2 py-1.5 flex items-center justify-between gap-1">
-                      <div className="min-w-0">
-                        <span className="block text-[9.5px] text-slate-400 font-medium">
-                          Salary
-                        </span>
-                        <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums truncate block">
-                          {isRevealed
-                            ? formatExactEgp(hire.salaryEgp)
-                            : '•••••• EGP'}
-                        </span>
+                    {!isViewer && (
+                      <div className="rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700 px-2 py-1.5 flex items-center justify-between gap-1">
+                        <div className="min-w-0">
+                          <span className="block text-[9.5px] text-slate-400 font-medium">
+                            Salary
+                          </span>
+                          <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums truncate block">
+                            {isRevealed
+                              ? formatExactEgp(hire.salaryEgp)
+                              : '•••••• EGP'}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => toggleReveal(rowKey)}
+                          aria-label={isRevealed ? 'Hide salary' : 'Reveal salary'}
+                          className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                        >
+                          {isRevealed ? (
+                            <EyeOff className="h-3.5 w-3.5" />
+                          ) : (
+                            <Eye className="h-3.5 w-3.5" />
+                          )}
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => toggleReveal(id)}
-                        aria-label={isRevealed ? 'Hide salary' : 'Reveal salary'}
-                        className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-                      >
-                        {isRevealed ? (
-                          <EyeOff className="h-3.5 w-3.5" />
-                        ) : (
-                          <Eye className="h-3.5 w-3.5" />
-                        )}
-                      </button>
-                    </div>
+                    )}
                   </div>
 
                   {/* Actions */}
                   {!isConfirming ? (
                     <div className="flex flex-wrap items-center justify-end gap-1.5 pt-0.5">
-                      {hasConflict && (
+                      {hasConflict && !isViewer && (
                         <button
                           type="button"
                           onClick={() => {
@@ -351,19 +401,23 @@ export function LocalHiresDrawer() {
                           View in tree
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(id)}
-                        className="inline-flex items-center gap-1 h-7 rounded-md border border-red-200 dark:border-red-800 bg-white dark:bg-slate-900 px-2.5 text-[11px] font-medium text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/50 cursor-pointer"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                        Remove
-                      </button>
+                      {!isViewer && (!isLive || !hire.archived) && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(rowKey)}
+                          className="inline-flex items-center gap-1 h-7 rounded-md border border-red-200 dark:border-red-800 bg-white dark:bg-slate-900 px-2.5 text-[11px] font-medium text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/50 cursor-pointer"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          {isLive ? 'Undo' : 'Remove'}
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <div className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50 px-3 py-2 flex items-center justify-between gap-2">
                       <span className="text-[11px] font-medium text-red-900 dark:text-red-200">
-                        Remove this hire record permanently?
+                        {isLive
+                          ? 'Undo this hire and restore the previous name in Google Sheets?'
+                          : 'Remove this hire record permanently?'}
                       </span>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
@@ -377,11 +431,20 @@ export function LocalHiresDrawer() {
                           type="button"
                           onClick={() => {
                             setConfirmDeleteId(null);
-                            void removeHire(id);
+                            setActionError(null);
+                            if (isLive) {
+                              void removeLiveHire(hire.hireId).catch((err) => {
+                                setActionError(
+                                  err instanceof Error ? err.message : 'Undo failed.',
+                                );
+                              });
+                            } else {
+                              void removeHire(id);
+                            }
                           }}
                           className="h-6 rounded bg-red-600 px-2 text-[11px] font-semibold text-white hover:bg-red-700 cursor-pointer"
                         >
-                          Confirm Remove
+                          {isLive ? 'Confirm Undo' : 'Confirm Remove'}
                         </button>
                       </div>
                     </div>
@@ -396,8 +459,9 @@ export function LocalHiresDrawer() {
         <div className="shrink-0 px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-amber-50/80 dark:bg-amber-950/40 flex items-start gap-2">
           <ShieldAlert className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
           <p className="text-[11px] text-amber-900 dark:text-amber-200 leading-snug">
-            Browser storage (IndexedDB) is not access control. Multi-user use
-            requires a backend with login and role-based permissions.
+            {isLive
+              ? 'Live hires are stored in the private Hires tab in Google Sheets. Salaries are never cached in your browser or returned to viewer keys.'
+              : 'Browser storage (IndexedDB) is not access control. Multi-user use requires a backend with login and role-based permissions.'}
           </p>
         </div>
       </div>

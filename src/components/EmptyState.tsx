@@ -24,6 +24,10 @@ export function EmptyState() {
   const isUploading = useSfuStore((s) => s.isUploading);
   const uploadMessage = useSfuStore((s) => s.uploadMessage);
   const salesMonths = useSfuStore((s) => s.salesMonths);
+  const backendMode = useSfuStore((s) => s.backendMode);
+  const syncStatus = useSfuStore((s) => s.syncStatus);
+  const syncError = useSfuStore((s) => s.syncError);
+  const syncFromSheets = useSfuStore((s) => s.syncFromSheets);
   const startUpload = useSfuStore((s) => s.startUpload);
 
   const onFile = (kind: UploadKind) => (e: ChangeEvent<HTMLInputElement>) => {
@@ -73,14 +77,39 @@ export function EmptyState() {
         <h2 className="mt-4 text-lg font-bold text-slate-900 dark:text-slate-100">
           {isUploading
             ? uploadMessage ?? 'Parsing Excel workbook...'
-            : 'Load your monthly SFE files to get started'}
+            : backendMode === 'live'
+              ? syncStatus === 'syncing'
+                ? 'Loading data from Google Sheets...'
+                : 'Could not load Google Sheets data'
+              : 'Load your monthly SFE files to get started'}
         </h2>
         <p className="mt-2 text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-lg mx-auto">
-          Drag and drop or upload an <strong>FFAllocation</strong> workbook to
-          build the organisation tree and utilization gauges, plus a{' '}
-          <strong>Sales Achievement</strong> workbook for target &amp; sales
-          metrics.
+          {backendMode === 'live' ? (
+            <>
+              {syncError ??
+                'Syncing with your Google Sheet. You can also drop an Excel file below for a temporary in-memory preview.'}
+            </>
+          ) : (
+            <>
+              Drag and drop or upload an <strong>FFAllocation</strong> workbook
+              to build the organisation tree and utilization gauges, plus a{' '}
+              <strong>Sales Achievement</strong> workbook for target &amp; sales
+              metrics.
+            </>
+          )}
         </p>
+
+        {backendMode === 'live' && syncStatus !== 'syncing' && (
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={() => void syncFromSheets({ force: true })}
+              className="inline-flex items-center gap-1.5 h-9 rounded-lg bg-indigo-600 px-4 text-xs font-semibold text-white hover:bg-indigo-700 cursor-pointer"
+            >
+              Retry Google Sheets Sync
+            </button>
+          </div>
+        )}
 
         {salesMonths.length > 0 && (
           <p className="mt-3 inline-block rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-3 py-1 text-xs font-medium text-emerald-800 dark:text-emerald-300">
@@ -184,8 +213,9 @@ export function EmptyState() {
         <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
           <Lock className="h-3.5 w-3.5 text-slate-400" />
           <span>
-            Processed strictly in your browser (Web Worker + IndexedDB). No data
-            leaves your device.
+            {backendMode === 'live'
+              ? 'Synced from your private Google Sheet via access keys. Excel previews stay in memory only.'
+              : 'Processed strictly in your browser (Web Worker + IndexedDB). No data leaves your device.'}
           </span>
         </div>
       </div>

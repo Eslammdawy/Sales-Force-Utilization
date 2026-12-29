@@ -1,0 +1,102 @@
+/**
+ * Shared configuration. Mirrors src/config/sfuConfig.ts — keep both in sync.
+ * No spreadsheet ID, URL, key or personal data belongs in this folder.
+ */
+var SFU = {
+  FF_SHEET: 'FFAllocation',
+  SALES_SHEETS: ['Sales', 'Raw Data'],
+  HIRES_SHEET: 'Hires',
+  VACANT_RE: /vac/i,
+  // Lower-cased, trimmed. Must match EXCLUDED_BUM_NAMES in src/config/sfuConfig.ts.
+  EXCLUDED_BUM_NAMES: ['bum_others', 'mohamrd amin', 'khalid tawfeek'],
+
+  // kind: text | number | month (Date cells -> YYYYMM) | day (Date cells -> YYYYMMDD)
+  FF_COLUMNS: [
+    { key: 'positionId', header: 'PositionID', kind: 'text' },
+    { key: 'brickId', header: 'BrickID', kind: 'text' },
+    { key: 'brick', header: 'Brick', kind: 'text' },
+    { key: 'line', header: 'Line', kind: 'text' },
+    { key: 'share', header: 'Share', kind: 'number' },
+    { key: 'date', header: 'Date', kind: 'month' },
+    { key: 'hiringDate', header: 'HiringDate', kind: 'day' },
+    { key: 'emp1Code', header: 'Emp1Code', kind: 'text' },
+    { key: 'emp1Name', header: 'Emp1Name', kind: 'text' },
+    { key: 'emp1Username', header: 'Emp1Username', kind: 'text' },
+    { key: 'emp2Name', header: 'Emp2Name', kind: 'text' },
+    { key: 'emp2Username', header: 'Emp2Username', kind: 'text' },
+    { key: 'emp3Name', header: 'Emp3Name', kind: 'text' },
+    { key: 'emp3Username', header: 'Emp3Username', kind: 'text' },
+    { key: 'emp4Name', header: 'Emp4Name', kind: 'text' },
+    { key: 'emp4Username', header: 'Emp4Username', kind: 'text' },
+    { key: 'emp5Name', header: 'Emp5Name', kind: 'text' },
+    { key: 'emp5Username', header: 'Emp5Username', kind: 'text' },
+  ],
+
+  SALES_COLUMNS: [
+    { key: 'l1Name', header: 'L1Name', kind: 'text', required: true },
+    { key: 'l2Name', header: 'L2Name', kind: 'text', required: false },
+    { key: 'l3Name', header: 'L3Name', kind: 'text', required: false },
+    { key: 'l4Name', header: 'L4Name', kind: 'text', required: false },
+    { key: 'employeeCode', header: 'EmployeeCode', kind: 'text', required: true },
+    { key: 'lineName', header: 'LineName', kind: 'text', required: true },
+    { key: 'brandName', header: 'BrandName', kind: 'text', required: true },
+    { key: 'itemName', header: 'ItemName', kind: 'text', required: true },
+    { key: 'targetValue', header: 'TargetValue', kind: 'number', required: true },
+    { key: 'salesValue', header: 'SalesValue', kind: 'number', required: true },
+    { key: 'lastYearValue', header: 'LastYearValue', kind: 'number', required: true },
+    { key: 'date', header: 'Date', kind: 'month', required: true },
+  ],
+
+  HIRES_HEADERS: [
+    'hireId',
+    'positionUsername',
+    'level',
+    'employeeName',
+    'sheetName',
+    'previousName',
+    'previousHiringDate',
+    'previousOwnName',
+    'previousOwnHiringDate',
+    'writtenHiringDate',
+    'hiringDate',
+    'salaryEGP',
+    'yearsOfExperience',
+    'status',
+    'createdAt',
+    'updatedAt',
+  ],
+  HIRES_UNDO_HEADERS: [
+    'previousName',
+    'previousHiringDate',
+    'previousOwnName',
+    'previousOwnHiringDate',
+    'writtenHiringDate',
+  ],
+
+  CACHE_CHUNK_CHARS: 90000, // CacheService limit is 100 KB per value
+  CACHE_TTL_SECONDS: 21600, // 6 hours (CacheService maximum)
+  SNAPSHOT_FILE_NAME: 'sfu-snapshot-cache.txt',
+  LOCK_WAIT_MS: 20000,
+};
+
+/** Error that is returned to the client as { ok:false, error }. */
+function apiError(code, message, field, current) {
+  var err = new Error(message);
+  err.isApiError = true;
+  err.code = code;
+  if (field) err.field = field;
+  if (current !== undefined) err.current = current;
+  return err;
+}
+
+function normalizeKey(value) {
+  return String(value === null || value === undefined ? '' : value).trim().toLowerCase();
+}
+
+/** Trim, collapse whitespace, lower-case: used to compare names. */
+function looseName(value) {
+  return String(value === null || value === undefined ? '' : value)
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}

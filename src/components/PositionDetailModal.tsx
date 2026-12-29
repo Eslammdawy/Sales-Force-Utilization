@@ -42,20 +42,32 @@ export function PositionDetailModal() {
   const resolvedPair = useSfuStore((s) => s.resolvedPair);
   const structureMonths = useSfuStore((s) => s.structureMonths);
   const hireConflicts = useSfuStore((s) => s.hireConflicts);
+  const backendMode = useSfuStore((s) => s.backendMode);
+  const viewMode = useSfuStore((s) => s.viewMode);
+  const role = useSfuStore((s) => s.role);
+  const remoteHires = useSfuStore((s) => s.remoteHires);
+  const liveHireConflicts = useSfuStore((s) => s.liveHireConflicts);
 
   const selectNode = useSfuStore((s) => s.selectNode);
   const jumpToNode = useSfuStore((s) => s.jumpToNode);
   const saveHire = useSfuStore((s) => s.saveHire);
   const removeHire = useSfuStore((s) => s.removeHire);
+  const saveLiveHire = useSfuStore((s) => s.saveLiveHire);
+  const removeLiveHire = useSfuStore((s) => s.removeLiveHire);
   const switchToLatestStructureMonth = useSfuStore(
     (s) => s.switchToLatestStructureMonth,
   );
   const setConflictModalOpen = useSfuStore((s) => s.setConflictModalOpen);
 
+  const isLive = backendMode === 'live';
+  const isPreview = isLive && viewMode === 'preview';
+  const isViewer = isLive && role === 'viewer';
+
   const [activeTab, setActiveTab] = useState<ModalTab>('overview');
   const [isEditingHire, setIsEditingHire] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [isRemoving, setIsRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
   const [salaryRevealed, setSalaryRevealed] = useState(false);
 
   const [brickSearch, setBrickSearch] = useState('');
@@ -70,6 +82,7 @@ export function PositionDetailModal() {
     setIsEditingHire(false);
     setConfirmingRemove(false);
     setIsRemoving(false);
+    setRemoveError(null);
     setSalaryRevealed(false);
     setBrickSearch('');
     setBrickVacantOnly(false);
@@ -125,10 +138,17 @@ export function PositionDetailModal() {
   }
 
   const isRep = node.level === 'Rep';
-  const isLocalOverride = Boolean(nodeMetric.hire && !node.isFileVacant);
-  const unresolvedConflict = hireConflicts.find(
-    (c) => c.positionUsername === node.id,
-  );
+  const isWritableLevel = node.level === 'Rep' || node.level === 'DM';
+  const isLocalOverride = !isLive && Boolean(nodeMetric.hire && !node.isFileVacant);
+  const unresolvedConflict = !isLive
+    ? hireConflicts.find((c) => c.positionUsername === node.id)
+    : undefined;
+  const unresolvedLiveConflict = isLive && !isPreview
+    ? liveHireConflicts.find((c) => c.hire.positionUsername === node.id)
+    : undefined;
+  const activeRemoteHire = isLive
+    ? remoteHires.find((h) => h.positionUsername === node.id && h.status === 'active')
+    : undefined;
   const latestMonth = structureMonths[0]?.month ?? null;
 
   const managerChain = getAncestorIds(dataset, selectedNodeId)
@@ -155,10 +175,18 @@ export function PositionDetailModal() {
 
   const handleConfirmRemove = async () => {
     setIsRemoving(true);
+    setRemoveError(null);
     try {
-      await removeHire(node.id);
+      if (isLive) {
+        if (!activeRemoteHire) return;
+        await removeLiveHire(activeRemoteHire.hireId);
+      } else {
+        await removeHire(node.id);
+      }
       setConfirmingRemove(false);
       setSalaryRevealed(false);
+    } catch (err) {
+      setRemoveError(err instanceof Error ? err.message : 'Failed to remove hire.');
     } finally {
       setIsRemoving(false);
     }
@@ -447,7 +475,11 @@ export function PositionDetailModal() {
                   Hiring &amp; Assignment
                 </h3>
 
-                {!resolvedPair.isLatestStructureMonth ? (
+                {isPreview ? (
+                  <div className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50/80 dark:bg-amber-950/50 p-4 text-xs text-amber-900 dark:text-amber-200">
+                    Excel preview mode (in memory only) — hiring and conflict checks are disabled.
+                  </div>
+                ) : !resolvedPair.isLatestStructureMonth ? (
                   <div className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/80 dark:bg-indigo-950/50 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                     <div className="flex items-start gap-2.5">
                       <History className="h-4.5 w-4.5 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
@@ -558,30 +590,39 @@ export function PositionDetailModal() {
                             </p>
                           </div>
 
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setConfirmingRemove(false);
-                                setIsEditingHire(true);
-                              }}
-                              className="inline-flex items-center gap-1 h-7 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
-                            >
-                              <Pencil className="h-3 w-3" />
-                              Edit Hire
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmingRemove(true)}
-                              className="inline-flex items-center gap-1 h-7 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50 px-2.5 text-xs font-medium text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50 cursor-pointer"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                              Remove Hire
-                            </button>
-                          </div>
+                          {!isViewer && (
+                            <div className="flex items-center gap-1.5">
+                              {!isLive && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setConfirmingRemove(false);
+                                    setIsEditingHire(true);
+                                  }}
+                                  className="inline-flex items-center gap-1 h-7 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+                                >
+                                  <Pencil className="h-3 w-3" />
+                                  Edit Hire
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setConfirmingRemove(true)}
+                                className="inline-flex items-center gap-1 h-7 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50 px-2.5 text-xs font-medium text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50 cursor-pointer"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                                {isLive ? 'Undo Hire' : 'Remove Hire'}
+                              </button>
+                            </div>
+                          )}
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                        <div
+                          className={cn(
+                            'grid grid-cols-1 gap-2.5 pt-1',
+                            isViewer ? 'sm:grid-cols-2' : 'sm:grid-cols-3',
+                          )}
+                        >
                           <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 px-3 py-2">
                             <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
                               Hiring Date
@@ -601,35 +642,46 @@ export function PositionDetailModal() {
                                 : 'years'}
                             </p>
                           </div>
-                          <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 px-3 py-2 flex items-center justify-between gap-2">
-                            <div className="min-w-0">
-                              <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
-                                Monthly Salary
-                              </p>
-                              <p className="mt-0.5 text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums truncate">
-                                {salaryRevealed
-                                  ? formatExactEgp(nodeMetric.hire.salaryEgp)
-                                  : '•••••• EGP'}
-                              </p>
+                          {!isViewer && (
+                            <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 px-3 py-2 flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                                  Monthly Salary
+                                </p>
+                                <p className="mt-0.5 text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums truncate">
+                                  {salaryRevealed
+                                    ? formatExactEgp(nodeMetric.hire.salaryEgp)
+                                    : '•••••• EGP'}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setSalaryRevealed((v) => !v)}
+                                aria-label={
+                                  salaryRevealed
+                                    ? 'Hide salary'
+                                    : 'Reveal salary'
+                                }
+                                className="shrink-0 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                              >
+                                {salaryRevealed ? (
+                                  <EyeOff className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Eye className="h-3.5 w-3.5" />
+                                )}
+                              </button>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => setSalaryRevealed((v) => !v)}
-                              aria-label={
-                                salaryRevealed
-                                  ? 'Hide salary'
-                                  : 'Reveal salary'
-                              }
-                              className="shrink-0 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
-                            >
-                              {salaryRevealed ? (
-                                <EyeOff className="h-3.5 w-3.5" />
-                              ) : (
-                                <Eye className="h-3.5 w-3.5" />
-                              )}
-                            </button>
-                          </div>
+                          )}
                         </div>
+
+                        {removeError && (
+                          <div
+                            role="alert"
+                            className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/60 px-3 py-2 text-xs text-red-700 dark:text-red-300"
+                          >
+                            {removeError}
+                          </div>
+                        )}
 
                         {confirmingRemove && (
                           <div className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -662,34 +714,74 @@ export function PositionDetailModal() {
                     )}
                   </div>
                 ) : nodeMetric.isVacant ? (
-                  <div className="rounded-xl border-2 border-dashed border-amber-400 dark:border-amber-600 bg-amber-50/40 dark:bg-amber-950/30 p-4 space-y-3">
-                    <div className="flex items-center gap-2">
-                      <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300">
-                        <UserPlus className="h-4 w-4" />
-                      </div>
-                      <div>
-                        <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                          Record New Hire
-                        </h4>
-                        <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                          Fill this vacant {node.level} position. Gauges and
-                          tree counts update immediately upon saving.
-                        </p>
-                      </div>
+                  isViewer ? (
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 p-4 text-xs text-slate-600 dark:text-slate-300">
+                      Vacant {node.level} position. Hiring is disabled for view-only access keys.
                     </div>
-                    <HireForm
-                      mode="create"
-                      level={node.level}
-                      positionUsername={node.id}
-                      onSubmit={async (values) => {
-                        await saveHire({
-                          positionUsername: node.id,
-                          level: node.level,
-                          ...values,
-                        });
-                      }}
-                    />
-                  </div>
+                  ) : isLive && !isWritableLevel ? (
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 p-4 text-xs text-slate-600 dark:text-slate-300">
+                      Read-only in Google Sheets — only <strong>Rep</strong> and <strong>DM</strong> positions can be hired here.
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border-2 border-dashed border-amber-400 dark:border-amber-600 bg-amber-50/40 dark:bg-amber-950/30 p-4 space-y-3">
+                      {unresolvedLiveConflict && (
+                        <div className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 px-3 py-2 flex items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
+                          <span>This position has an active hire conflict in Google Sheets.</span>
+                          <button
+                            type="button"
+                            onClick={() => setConflictModalOpen(true)}
+                            className="rounded-md bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-700 cursor-pointer"
+                          >
+                            Resolve
+                          </button>
+                        </div>
+                      )}
+                      <div className="flex items-center gap-2">
+                        <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300">
+                          <UserPlus className="h-4 w-4" />
+                        </div>
+                        <div>
+                          <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                            Record New Hire
+                          </h4>
+                          <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                            {isLive
+                              ? `Writes this ${node.level} hire directly to Google Sheets after confirmation.`
+                              : `Fill this vacant ${node.level} position. Gauges and tree counts update immediately upon saving.`}
+                          </p>
+                        </div>
+                      </div>
+                      <HireForm
+                        mode="create"
+                        level={node.level}
+                        positionUsername={node.id}
+                        isLiveMode={isLive}
+                        currentSheetName={node.displayName}
+                        onSubmit={async (values) => {
+                          if (isLive && (node.level === 'Rep' || node.level === 'DM')) {
+                            await saveLiveHire({
+                              positionUsername: node.id,
+                              level: node.level,
+                              expectedCurrentName: node.displayName,
+                              newName: values.sheetName ?? values.employeeName,
+                              hiringDate: values.hiringDate,
+                              salary: values.salaryEgp,
+                              yearsOfExperience: values.yearsOfExperience,
+                            });
+                            return;
+                          }
+                          await saveHire({
+                            positionUsername: node.id,
+                            level: node.level,
+                            employeeName: values.employeeName,
+                            hiringDate: values.hiringDate,
+                            salaryEgp: values.salaryEgp,
+                            yearsOfExperience: values.yearsOfExperience,
+                          });
+                        }}
+                      />
+                    </div>
+                  )
                 ) : (
                   <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
@@ -714,9 +806,9 @@ export function PositionDetailModal() {
                 <div className="mt-2.5 flex items-start gap-1.5 text-[10.5px] text-slate-500 dark:text-slate-400">
                   <ShieldAlert className="h-3.5 w-3.5 text-slate-400 shrink-0 mt-0.5" />
                   <span>
-                    Browser storage (IndexedDB) is not access control.
-                    Multi-user use requires a backend with login and role-based
-                    permissions.
+                    {isLive
+                      ? 'Salaries are stored only in the private Hires tab in Google Sheets and are never cached in your browser or sent to viewer keys.'
+                      : 'Browser storage (IndexedDB) is not access control. Multi-user use requires a backend with login and role-based permissions.'}
                   </span>
                 </div>
               </div>

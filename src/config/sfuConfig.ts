@@ -20,6 +20,7 @@ export const LEVEL_ORDER = ['BUM', 'LM', 'AM', 'DM', 'Rep'] as const;
 
 export const REQUIRED_FF_SHEET = 'FFAllocation';
 export const REQUIRED_SALES_SHEET = 'Raw Data';
+export const ACCEPTED_SALES_SHEETS = ['Raw Data', 'Sales'] as const;
 
 export const REQUIRED_FF_COLUMNS = [
   'PositionID',

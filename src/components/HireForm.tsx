@@ -3,11 +3,17 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Eye, EyeOff, Loader2, Save } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import {
+  cleanSheetName,
+  prefillHireName,
+  validateClientSheetName,
+} from '../domain/liveHires.ts';
+import {
   HireFormSchema,
   parseHireFormValues,
   type HireFormValues,
   type ParsedHireFormValues,
 } from '../domain/schemas.ts';
+import { ApiError } from '../remote/sheetsApi.ts';
 import type { OrgLevel } from '../types/domain.ts';
 import {
   cn,
@@ -19,13 +25,15 @@ interface HireFormProps {
   mode: 'create' | 'edit';
   level: OrgLevel;
   positionUsername: string;
+  isLiveMode?: boolean;
+  currentSheetName?: string;
   initialValues?: {
     employeeName: string;
     hiringDate: string;
     salaryEgp: number;
     yearsOfExperience: number;
   };
-  onSubmit: (values: ParsedHireFormValues) => Promise<void>;
+  onSubmit: (values: ParsedHireFormValues & { sheetName?: string }) => Promise<void>;
   onCancel?: () => void;
 }
 
@@ -33,12 +41,17 @@ export function HireForm({
   mode,
   level,
   positionUsername,
+  isLiveMode = false,
+  currentSheetName = '',
   initialValues,
   onSubmit,
   onCancel,
 }: HireFormProps) {
   const [salaryVisible, setSalaryVisible] = useState(mode === 'create');
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [sheetNameInput, setSheetNameInput] = useState('');
+  const [sheetNameEdited, setSheetNameEdited] = useState(false);
+  const [sheetNameError, setSheetNameError] = useState<string | null>(null);
 
   const defaultValues: HireFormValues = {
     employeeName: initialValues?.employeeName ?? '',
@@ -57,15 +70,28 @@ export function HireForm({
     register,
     handleSubmit,
     reset,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<HireFormValues>({
     resolver: zodResolver(HireFormSchema),
     defaultValues,
   });
 
+  const watchedEmployeeName = watch('employeeName');
+
+  useEffect(() => {
+    if (isLiveMode && !sheetNameEdited) {
+      setSheetNameInput(prefillHireName(currentSheetName, watchedEmployeeName ?? ''));
+      setSheetNameError(null);
+    }
+  }, [isLiveMode, sheetNameEdited, currentSheetName, watchedEmployeeName]);
+
   useEffect(() => {
     setSalaryVisible(mode === 'create');
     setSubmitError(null);
+    setSheetNameEdited(false);
+    setSheetNameError(null);
+    setSheetNameInput(currentSheetName);
     reset({
       employeeName: initialValues?.employeeName ?? '',
       hiringDate: initialValues
@@ -90,12 +116,32 @@ export function HireForm({
 
   const handleFormSubmit = handleSubmit(async (rawValues) => {
     setSubmitError(null);
+    setSheetNameError(null);
+    const parsed = parseHireFormValues(rawValues);
+    let finalSheetName: string | undefined;
+    if (isLiveMode) {
+      const cleaned = cleanSheetName(sheetNameInput);
+      const err = validateClientSheetName(cleaned);
+      if (err) {
+        setSheetNameError(err);
+        return;
+      }
+      finalSheetName = cleaned;
+    }
     try {
-      await onSubmit(parseHireFormValues(rawValues));
-    } catch (err) {
-      setSubmitError(
-        err instanceof Error ? err.message : 'Failed to save hire record.',
+      await onSubmit(
+        isLiveMode ? { ...parsed, sheetName: finalSheetName } : parsed,
       );
+    } catch (err) {
+      if (err instanceof ApiError && err.field === 'newName') {
+        setSheetNameError(err.message);
+      } else if (err instanceof ApiError && err.code === 'CONFLICT') {
+        setSubmitError(`Conflict: ${err.message}`);
+      } else {
+        setSubmitError(
+          err instanceof Error ? err.message : 'Failed to save hire record.',
+        );
+      }
     }
   });
 
@@ -142,6 +188,46 @@ export function HireForm({
             </p>
           )}
         </div>
+
+        {/* CRM Sheet Name preview (live Google Sheets mode only) */}
+        {isLiveMode && (
+          <div className="sm:col-span-2">
+            <label
+              htmlFor={`${idPrefix}-sheet-name`}
+              className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1"
+            >
+              Name to write in Google Sheet (preview){' '}
+              <span className="text-red-500">*</span>
+            </label>
+            <input
+              id={`${idPrefix}-sheet-name`}
+              type="text"
+              autoComplete="off"
+              value={sheetNameInput}
+              onChange={(e) => {
+                setSheetNameEdited(true);
+                setSheetNameInput(e.target.value);
+                setSheetNameError(null);
+              }}
+              className={cn(
+                'w-full h-9 rounded-lg border bg-white dark:bg-slate-800 px-3 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2',
+                sheetNameError
+                  ? 'border-red-400 focus:border-red-500 focus:ring-red-500/20'
+                  : 'border-indigo-300 dark:border-indigo-700 focus:border-indigo-500 focus:ring-indigo-500/20',
+              )}
+            />
+            {sheetNameError ? (
+              <p className="mt-1 text-[11px] text-red-600 dark:text-red-400">
+                {sheetNameError}
+              </p>
+            ) : (
+              <p className="mt-1 text-[10.5px] text-slate-500 dark:text-slate-400">
+                Replaces &ldquo;{currentSheetName}&rdquo;. You can edit this
+                before saving (max 120 chars, no &ldquo;vac&rdquo;).
+              </p>
+            )}
+          </div>
+        )}
 
         {/* Hiring Date */}
         <div>
@@ -246,8 +332,9 @@ export function HireForm({
             </p>
           ) : (
             <p className="mt-1 text-[10.5px] text-slate-500 dark:text-slate-400">
-              Stored locally in your browser (IndexedDB). Masked by default after
-              saving.
+              {isLiveMode
+                ? 'Stored in the private Hires tab in Google Sheets. Never cached in your browser.'
+                : 'Stored locally in your browser (IndexedDB). Masked by default after saving.'}
             </p>
           )}
         </div>

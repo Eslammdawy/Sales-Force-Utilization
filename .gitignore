@@ -17,3 +17,7 @@ test-results/
 .env
 .env.*
 !.env.example
+
+# clasp binding (contains script ID)
+.clasp.json
+apps-script/.clasp.json

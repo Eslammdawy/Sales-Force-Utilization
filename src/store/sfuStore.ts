@@ -1,10 +1,17 @@
 import { create } from 'zustand';
-import { buildOrgDataset, normalizeKey } from '../domain/buildOrgAndJoin.ts';
+import {
+  buildOrgDataset,
+  normalizeKey,
+} from '../domain/buildOrgAndJoin.ts';
 import {
   computeDashboardMetrics,
   detectHireConflicts,
   type DashboardMetricsResult,
 } from '../domain/calculateMetrics.ts';
+import {
+  detectLiveHireConflicts,
+  type LiveHireConflict,
+} from '../domain/liveHires.ts';
 import {
   isValidMonthKey,
   resolveActiveMonthPair,
@@ -16,6 +23,23 @@ import {
   getAncestorIds,
   getExpandedIdsForLevel,
 } from '../domain/treeLayout.ts';
+import {
+  clearStoredAccessKey,
+  getStoredAccessKey,
+  isLiveBackendConfigured,
+  setStoredAccessKey,
+} from '../remote/accessKey.ts';
+import {
+  ApiError,
+  sheetsApi,
+  type AccessRole,
+  type RemoteHireRow,
+  type SaveHireRequest,
+} from '../remote/sheetsApi.ts';
+import {
+  decodeSnapshotPayload,
+  type DmOwnEntry,
+} from '../remote/snapshotCodec.ts';
 import { sfuRepository } from '../repositories/dexieRepository.ts';
 import type {
   HireConflict,
@@ -105,11 +129,49 @@ export interface SaveHireInput {
   yearsOfExperience: number;
 }
 
+export type BackendMode = 'live' | 'local';
+export type ViewMode = 'live' | 'preview';
+export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
+
+export interface PreviewInfo {
+  structureFileName: string | null;
+  salesFileName: string | null;
+}
+
+export interface LegacyDataPrompt {
+  hires: HireRecord[];
+  structureMonths: SnapshotSummary[];
+  salesMonths: SnapshotSummary[];
+}
+
 export interface SfuStoreState {
   isHydrating: boolean;
   isUploading: boolean;
   uploadMessage: string | null;
   error: string | null;
+
+  // Live Google Sheets backend state
+  backendMode: BackendMode;
+  viewMode: ViewMode;
+  accessKey: string | null;
+  role: AccessRole | null;
+  authError: string | null;
+  syncStatus: SyncStatus;
+  syncVersion: string | null;
+  lastSyncedAt: string | null;
+  syncError: string | null;
+  liveFfResult: ParseFFResult | null;
+  liveSalesResult: ParseSalesResult | null;
+  liveDmOwn: Record<string, DmOwnEntry>;
+  liveDataset: ParsedDataset | null;
+  remoteHires: RemoteHireRow[]; // In memory only — NEVER persisted to IndexedDB
+  liveHireConflicts: LiveHireConflict[];
+  isSavingHire: boolean;
+  previewFfResult: ParseFFResult | null;
+  previewSalesResult: ParseSalesResult | null;
+  previewInfo: PreviewInfo | null;
+  legacyDataPrompt: LegacyDataPrompt | null;
+  legacyPromptDismissed: boolean;
 
   structureMonths: SnapshotSummary[];
   salesMonths: SnapshotSummary[];
@@ -140,6 +202,18 @@ export interface SfuStoreState {
   focusNodeRequest: { nodeId: string; nonce: number } | null;
 
   hydrate: () => Promise<void>;
+  submitAccessKey: (key: string) => Promise<void>;
+  forgetAccessKey: () => Promise<void>;
+  syncFromSheets: (opts?: { force?: boolean; silent?: boolean }) => Promise<void>;
+  exitPreviewMode: () => void;
+  saveLiveHire: (req: SaveHireRequest) => Promise<RemoteHireRow>;
+  removeLiveHire: (hireId: string) => Promise<void>;
+  closeLiveHire: (hireId: string) => Promise<void>;
+  refreshRemoteHires: () => Promise<void>;
+  dismissLegacyPrompt: () => void;
+  discardLegacyHire: (positionUsername: string) => Promise<void>;
+  deleteLegacyArchivedMonths: () => Promise<void>;
+
   startUpload: (kind: UploadKind, file: File) => Promise<void>;
   confirmPendingUpload: (manualMonth?: string) => Promise<void>;
   cancelPendingUpload: () => void;
@@ -223,11 +297,117 @@ async function loadAndBuildActiveDataset(
   return { pair, dataset };
 }
 
-export const useSfuStore = create<SfuStoreState>((set, get) => ({
+function buildSheetResolvedPair(dataset: ParsedDataset | null): ResolvedMonthPair {
+  const ffMonth = dataset?.dataQuality.allocationMonth ?? null;
+  const salesMonth = dataset?.dataQuality.salesMonth ?? null;
+  return {
+    activeStructureMonth: ffMonth,
+    activeSalesMonth: salesMonth,
+    salesPairingMode: salesMonth ? 'exact' : 'none',
+    isLatestStructureMonth: true,
+    monthMismatch: Boolean(ffMonth && salesMonth && ffMonth !== salesMonth),
+  };
+}
+
+let lastFocusSyncMs = 0;
+
+export const useSfuStore = create<SfuStoreState>((set, get) => {
+  const handleUnauthorized = async (message?: string) => {
+    clearStoredAccessKey();
+    await sfuRepository.clearLiveCache().catch(() => undefined);
+    set({
+      accessKey: null,
+      role: null,
+      authError:
+        message ?? 'Access key was rejected or revoked. Please enter a valid key.',
+      syncStatus: 'idle',
+      syncVersion: null,
+      lastSyncedAt: null,
+      syncError: null,
+      liveFfResult: null,
+      liveSalesResult: null,
+      liveDmOwn: {},
+      liveDataset: null,
+      remoteHires: [],
+      liveHireConflicts: [],
+      dataset: null,
+      hiresByUsername: {},
+      hireConflicts: [],
+      metrics: null,
+      resolvedPair: EMPTY_PAIR,
+      selectedNodeId: null,
+      conflictModalOpen: false,
+      hiresDrawerOpen: false,
+    });
+  };
+
+  const recomputeLiveView = (
+    dataset: ParsedDataset | null,
+    dmOwn: Record<string, DmOwnEntry>,
+    remoteHires: RemoteHireRow[],
+    selectedLines: string[],
+    viewMode: ViewMode,
+  ) => {
+    const pair = buildSheetResolvedPair(dataset);
+    if (!dataset) {
+      return {
+        pair,
+        hiresByUsername: {} as Record<string, HireRecord>,
+        liveHireConflicts: [] as LiveHireConflict[],
+        metrics: null,
+      };
+    }
+    if (viewMode === 'preview') {
+      // No hire badges or conflict checks on Excel preview files
+      return {
+        pair,
+        hiresByUsername: {} as Record<string, HireRecord>,
+        liveHireConflicts: [] as LiveHireConflict[],
+        metrics: computeDashboardMetrics(dataset, selectedLines, {}, { mode: 'sheet' }),
+      };
+    }
+    const { conflicts, inSyncByUsername } = detectLiveHireConflicts(
+      dataset,
+      dmOwn,
+      remoteHires,
+    );
+    return {
+      pair,
+      hiresByUsername: inSyncByUsername,
+      liveHireConflicts: conflicts,
+      metrics: computeDashboardMetrics(dataset, selectedLines, inSyncByUsername, {
+        mode: 'sheet',
+      }),
+    };
+  };
+
+  return {
   isHydrating: true,
   isUploading: false,
   uploadMessage: null,
   error: null,
+
+  backendMode: isLiveBackendConfigured() ? 'live' : 'local',
+  viewMode: 'live',
+  accessKey: null,
+  role: null,
+  authError: null,
+  syncStatus: 'idle',
+  syncVersion: null,
+  lastSyncedAt: null,
+  syncError: null,
+  liveFfResult: null,
+  liveSalesResult: null,
+  liveDmOwn: {},
+  liveDataset: null,
+  remoteHires: [],
+  liveHireConflicts: [],
+  isSavingHire: false,
+  previewFfResult: null,
+  previewSalesResult: null,
+  previewInfo: null,
+  legacyDataPrompt: null,
+  legacyPromptDismissed: false,
 
   structureMonths: [],
   salesMonths: [],
@@ -257,9 +437,475 @@ export const useSfuStore = create<SfuStoreState>((set, get) => ({
   fitViewNonce: 0,
   focusNodeRequest: null,
 
+  submitAccessKey: async (rawKey) => {
+    const key = rawKey.trim();
+    if (!key) {
+      throw new Error('Please enter your access key.');
+    }
+    const ver = await sheetsApi.version(key);
+    setStoredAccessKey(key);
+    set({
+      accessKey: key,
+      role: ver.role,
+      authError: null,
+      legacyPromptDismissed: false,
+    });
+    await get().syncFromSheets({ force: false });
+  },
+
+  forgetAccessKey: async () => {
+    clearStoredAccessKey();
+    await sfuRepository.clearLiveCache().catch(() => undefined);
+    set({
+      accessKey: null,
+      role: null,
+      authError: null,
+      viewMode: 'live',
+      syncStatus: 'idle',
+      syncVersion: null,
+      lastSyncedAt: null,
+      syncError: null,
+      liveFfResult: null,
+      liveSalesResult: null,
+      liveDmOwn: {},
+      liveDataset: null,
+      remoteHires: [],
+      liveHireConflicts: [],
+      previewFfResult: null,
+      previewSalesResult: null,
+      previewInfo: null,
+      legacyDataPrompt: null,
+      dataset: null,
+      hiresByUsername: {},
+      hireConflicts: [],
+      metrics: null,
+      resolvedPair: EMPTY_PAIR,
+      selectedNodeId: null,
+      expandedIds: [],
+      conflictModalOpen: false,
+      hiresDrawerOpen: false,
+    });
+  },
+
+  syncFromSheets: async (opts) => {
+    const state = get();
+    if (state.backendMode !== 'live') return;
+    const key = state.accessKey;
+    if (!key) return;
+
+    // Throttle silent focus-triggered checks to once every 5s
+    if (opts?.silent && !opts?.force) {
+      const now = Date.now();
+      if (now - lastFocusSyncMs < 5_000) return;
+      lastFocusSyncMs = now;
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      set({
+        syncStatus: 'offline',
+        syncError: 'You appear to be offline. Showing cached data.',
+      });
+      return;
+    }
+
+    set({ syncStatus: 'syncing', syncError: null });
+
+    try {
+      const ver = await sheetsApi.version(key);
+      let nextFf = get().liveFfResult;
+      let nextSales = get().liveSalesResult;
+      let nextDmOwn = get().liveDmOwn;
+      let nextLiveDataset = get().liveDataset;
+      let nextVersion = get().syncVersion;
+      let nextSyncedAt = get().lastSyncedAt;
+
+      const needsSnapshot =
+        Boolean(opts?.force) ||
+        !nextLiveDataset ||
+        nextVersion !== ver.version;
+
+      if (needsSnapshot) {
+        const snapRes = await sheetsApi.snapshot(
+          key,
+          opts?.force ? null : nextVersion,
+        );
+        if (!snapRes.notModified) {
+          const decoded = await decodeSnapshotPayload(snapRes.payload);
+          nextFf = decoded.ffResult;
+          nextSales = decoded.salesResult;
+          nextDmOwn = decoded.dmOwn;
+          nextVersion = snapRes.version;
+          nextSyncedAt = new Date().toISOString();
+
+          // Cache ONLY the snapshot (no hires, no salaries)
+          await sfuRepository.saveLiveCache({
+            version: snapRes.version,
+            allocationMonth: decoded.ffResult.allocationMonth,
+            salesMonth: decoded.salesResult?.salesMonth ?? null,
+            syncedAt: nextSyncedAt,
+            ffResult: decoded.ffResult,
+            salesResult: decoded.salesResult,
+            dmOwn: decoded.dmOwn,
+          });
+
+          nextLiveDataset = buildOrgDataset(nextFf, nextSales, {
+            allocationFileName: 'Google Sheets (FFAllocation)',
+            salesFileName: nextSales ? 'Google Sheets (Sales)' : null,
+            loadedAt: nextSyncedAt,
+          });
+        }
+      }
+
+      const hiresRes = await sheetsApi.hires(key);
+      const nextRemoteHires = hiresRes.hires;
+
+      const currentState = get();
+      const activeDataset =
+        currentState.viewMode === 'preview'
+          ? currentState.dataset
+          : nextLiveDataset;
+      const nextLines = activeDataset
+        ? currentState.selectedLines.filter((l) =>
+            activeDataset.availableLines.includes(l),
+          )
+        : [];
+      const computed = recomputeLiveView(
+        activeDataset,
+        nextDmOwn,
+        nextRemoteHires,
+        nextLines,
+        currentState.viewMode,
+      );
+
+      // Check for legacy IndexedDB data once for owners
+      let legacyDataPrompt = currentState.legacyDataPrompt;
+      if (
+        ver.role === 'owner' &&
+        !currentState.legacyPromptDismissed &&
+        !legacyDataPrompt
+      ) {
+        const [oldHires, oldStruct, oldSales] = await Promise.all([
+          sfuRepository.listHires(),
+          sfuRepository.listStructureMonths(),
+          sfuRepository.listSalesMonths(),
+        ]);
+        if (oldHires.length > 0 || oldStruct.length > 0 || oldSales.length > 0) {
+          legacyDataPrompt = {
+            hires: oldHires,
+            structureMonths: oldStruct,
+            salesMonths: oldSales,
+          };
+        }
+      }
+
+      const prevConflictCount = currentState.liveHireConflicts.length;
+      const shouldOpenConflicts =
+        currentState.viewMode === 'live' &&
+        ver.role === 'owner' &&
+        computed.liveHireConflicts.length > 0 &&
+        prevConflictCount === 0 &&
+        !opts?.silent;
+
+      set((prev) => ({
+        role: ver.role,
+        syncStatus: 'synced',
+        syncVersion: nextVersion,
+        lastSyncedAt: nextSyncedAt ?? new Date().toISOString(),
+        syncError: null,
+        liveFfResult: nextFf,
+        liveSalesResult: nextSales,
+        liveDmOwn: nextDmOwn,
+        liveDataset: nextLiveDataset,
+        remoteHires: nextRemoteHires,
+        liveHireConflicts: computed.liveHireConflicts,
+        legacyDataPrompt,
+        ...(prev.viewMode === 'live'
+          ? {
+              dataset: nextLiveDataset,
+              resolvedPair: computed.pair,
+              hiresByUsername: computed.hiresByUsername,
+              metrics: computed.metrics,
+              selectedLines: nextLines,
+              fitViewNonce:
+                needsSnapshot || !prev.dataset
+                  ? prev.fitViewNonce + 1
+                  : prev.fitViewNonce,
+              conflictModalOpen: shouldOpenConflicts
+                ? true
+                : computed.liveHireConflicts.length === 0
+                  ? false
+                  : prev.conflictModalOpen,
+            }
+          : {}),
+      }));
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'UNAUTHORIZED') {
+        await handleUnauthorized(err.message);
+        return;
+      }
+      const isOffline =
+        (err instanceof ApiError && err.isNetworkError) ||
+        (typeof navigator !== 'undefined' && navigator.onLine === false);
+      set({
+        syncStatus: isOffline ? 'offline' : 'error',
+        syncError:
+          err instanceof Error
+            ? err.message
+            : 'Failed to sync from Google Sheets.',
+      });
+    }
+  },
+
+  exitPreviewMode: () => {
+    const state = get();
+    if (state.backendMode !== 'live') return;
+    const liveDataset = state.liveDataset;
+    const nextLines = liveDataset
+      ? state.selectedLines.filter((l) => liveDataset.availableLines.includes(l))
+      : [];
+    const computed = recomputeLiveView(
+      liveDataset,
+      state.liveDmOwn,
+      state.remoteHires,
+      nextLines,
+      'live',
+    );
+    set((prev) => ({
+      viewMode: 'live',
+      previewFfResult: null,
+      previewSalesResult: null,
+      previewInfo: null,
+      dataset: liveDataset,
+      resolvedPair: computed.pair,
+      hiresByUsername: computed.hiresByUsername,
+      liveHireConflicts: computed.liveHireConflicts,
+      metrics: computed.metrics,
+      selectedLines: nextLines,
+      selectedNodeId: null,
+      expandedIds: [],
+      focusedLevel: null,
+      fitViewNonce: prev.fitViewNonce + 1,
+    }));
+  },
+
+  refreshRemoteHires: async () => {
+    const { accessKey, backendMode } = get();
+    if (backendMode !== 'live' || !accessKey) return;
+    try {
+      const res = await sheetsApi.hires(accessKey);
+      const state = get();
+      const computed = recomputeLiveView(
+        state.viewMode === 'live' ? state.liveDataset : state.dataset,
+        state.liveDmOwn,
+        res.hires,
+        state.selectedLines,
+        state.viewMode,
+      );
+      set({
+        remoteHires: res.hires,
+        ...(state.viewMode === 'live'
+          ? {
+              hiresByUsername: computed.hiresByUsername,
+              liveHireConflicts: computed.liveHireConflicts,
+              metrics: computed.metrics,
+            }
+          : {}),
+      });
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'UNAUTHORIZED') {
+        await handleUnauthorized(err.message);
+      }
+    }
+  },
+
+  saveLiveHire: async (req) => {
+    const { accessKey, backendMode, role } = get();
+    if (backendMode !== 'live' || !accessKey) {
+      throw new Error('Live backend is not active.');
+    }
+    if (role !== 'owner') {
+      throw new Error('Read-only access key cannot save hires.');
+    }
+    set({ isSavingHire: true, error: null });
+    try {
+      const res = await sheetsApi.saveHire(accessKey, req);
+      // Confirm succeeded — refresh snapshot + hires from server
+      await get().syncFromSheets({ force: false });
+      return res.hire;
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'UNAUTHORIZED') {
+        await handleUnauthorized(err.message);
+      } else if (err instanceof ApiError && err.isTimeout) {
+        // Save may have completed server-side — refresh hires before allowing retry
+        await get().refreshRemoteHires();
+        throw new ApiError(
+          'TIMEOUT',
+          'Save timed out. We refreshed hires from the sheet — please check whether the hire was saved before retrying.',
+          { isTimeout: true },
+        );
+      }
+      throw err;
+    } finally {
+      set({ isSavingHire: false });
+    }
+  },
+
+  removeLiveHire: async (hireId) => {
+    const { accessKey, backendMode, role } = get();
+    if (backendMode !== 'live' || !accessKey) {
+      throw new Error('Live backend is not active.');
+    }
+    if (role !== 'owner') {
+      throw new Error('Read-only access key cannot remove hires.');
+    }
+    set({ isSavingHire: true, error: null });
+    try {
+      await sheetsApi.removeHire(accessKey, hireId);
+      await get().syncFromSheets({ force: false });
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'UNAUTHORIZED') {
+        await handleUnauthorized(err.message);
+      } else if (err instanceof ApiError && err.isTimeout) {
+        await get().refreshRemoteHires();
+      }
+      throw err;
+    } finally {
+      set({ isSavingHire: false });
+    }
+  },
+
+  closeLiveHire: async (hireId) => {
+    const { accessKey, backendMode, role } = get();
+    if (backendMode !== 'live' || !accessKey) {
+      throw new Error('Live backend is not active.');
+    }
+    if (role !== 'owner') {
+      throw new Error('Read-only access key cannot close hires.');
+    }
+    set({ isSavingHire: true, error: null });
+    try {
+      await sheetsApi.closeHire(accessKey, hireId);
+      await get().refreshRemoteHires();
+      if (get().liveHireConflicts.length === 0) {
+        set({ conflictModalOpen: false });
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'UNAUTHORIZED') {
+        await handleUnauthorized(err.message);
+      }
+      throw err;
+    } finally {
+      set({ isSavingHire: false });
+    }
+  },
+
+  dismissLegacyPrompt: () => set({ legacyDataPrompt: null, legacyPromptDismissed: true }),
+
+  discardLegacyHire: async (positionUsername) => {
+    await sfuRepository.deleteHire(positionUsername);
+    set((prev) => {
+      if (!prev.legacyDataPrompt) return {};
+      const hires = prev.legacyDataPrompt.hires.filter(
+        (h) => normalizeKey(h.positionUsername) !== normalizeKey(positionUsername),
+      );
+      const empty =
+        hires.length === 0 &&
+        prev.legacyDataPrompt.structureMonths.length === 0 &&
+        prev.legacyDataPrompt.salesMonths.length === 0;
+      return {
+        legacyDataPrompt: empty ? null : { ...prev.legacyDataPrompt, hires },
+      };
+    });
+  },
+
+  deleteLegacyArchivedMonths: async () => {
+    await sfuRepository.clearAllSnapshots();
+    set((prev) => {
+      if (!prev.legacyDataPrompt) return {};
+      const empty = prev.legacyDataPrompt.hires.length === 0;
+      return {
+        structureMonths: [],
+        salesMonths: [],
+        legacyDataPrompt: empty
+          ? null
+          : {
+              ...prev.legacyDataPrompt,
+              structureMonths: [],
+              salesMonths: [],
+            },
+      };
+    });
+  },
+
   hydrate: async () => {
     set({ isHydrating: true, error: null });
     try {
+      const prefs = loadUiPreferences();
+      applyThemeClass(prefs.theme);
+
+      if (get().backendMode === 'live') {
+        const storedKey = getStoredAccessKey();
+        if (!storedKey) {
+          set({
+            isHydrating: false,
+            accessKey: null,
+            vacanciesOnly: prefs.vacanciesOnly,
+            gaugesCollapsed: prefs.gaugesCollapsed,
+            theme: prefs.theme,
+          });
+          return;
+        }
+
+        // Show cached snapshot immediately before calling version
+        const cached = await sfuRepository.getLiveCache();
+        let cachedDataset: ParsedDataset | null = null;
+        if (cached) {
+          cachedDataset = buildOrgDataset(cached.ffResult, cached.salesResult, {
+            allocationFileName: 'Google Sheets (FFAllocation)',
+            salesFileName: cached.salesResult ? 'Google Sheets (Sales)' : null,
+            loadedAt: cached.syncedAt,
+          });
+        }
+        const nextLines = cachedDataset
+          ? prefs.selectedLines.filter((l) =>
+              cachedDataset.availableLines.includes(l),
+            )
+          : [];
+        const computed = recomputeLiveView(
+          cachedDataset,
+          cached?.dmOwn ?? {},
+          [],
+          nextLines,
+          'live',
+        );
+
+        set((state) => ({
+          isHydrating: false,
+          accessKey: storedKey,
+          syncVersion: cached?.version ?? null,
+          lastSyncedAt: cached?.syncedAt ?? null,
+          liveFfResult: cached?.ffResult ?? null,
+          liveSalesResult: cached?.salesResult ?? null,
+          liveDmOwn: cached?.dmOwn ?? {},
+          liveDataset: cachedDataset,
+          dataset: cachedDataset,
+          resolvedPair: computed.pair,
+          hiresByUsername: computed.hiresByUsername,
+          liveHireConflicts: [],
+          metrics: computed.metrics,
+          selectedLines: nextLines,
+          vacanciesOnly: prefs.vacanciesOnly,
+          gaugesCollapsed: prefs.gaugesCollapsed,
+          theme: prefs.theme,
+          expandedIds: [],
+          fitViewNonce: state.fitViewNonce + 1,
+        }));
+
+        // Background version check + refresh
+        void get().syncFromSheets({ silent: true });
+        return;
+      }
+
       let [structureMonths, salesMonths, hires] = await Promise.all([
         sfuRepository.listStructureMonths(),
         sfuRepository.listSalesMonths(),
@@ -294,8 +940,6 @@ export const useSfuStore = create<SfuStoreState>((set, get) => ({
         }
       }
 
-      const prefs = loadUiPreferences();
-      applyThemeClass(prefs.theme);
       const hiresByUsername = toHiresMap(hires);
       const { pair, dataset } = await loadAndBuildActiveDataset(
         structureMonths,
@@ -356,6 +1000,100 @@ export const useSfuStore = create<SfuStoreState>((set, get) => ({
     });
 
     try {
+      // Live backend mode: Excel upload is ALWAYS an in-memory preview only.
+      // Never writes to the sheet, the archive, or the live Dexie cache.
+      if (get().backendMode === 'live') {
+        const state = get();
+        if (kind === 'structure') {
+          const result = await parseFFInWorker(file);
+          const salesToUse = state.previewSalesResult ?? state.liveSalesResult;
+          const previewInfo: PreviewInfo = {
+            structureFileName: file.name,
+            salesFileName:
+              state.previewInfo?.salesFileName ??
+              (state.liveSalesResult ? 'Google Sheets (Sales)' : null),
+          };
+          const dataset = buildOrgDataset(result, salesToUse, {
+            allocationFileName: file.name,
+            salesFileName: previewInfo.salesFileName,
+            loadedAt: new Date().toISOString(),
+          });
+          const nextLines = state.selectedLines.filter((l) =>
+            dataset.availableLines.includes(l),
+          );
+          const computed = recomputeLiveView(
+            dataset,
+            {},
+            [],
+            nextLines,
+            'preview',
+          );
+          set((prev) => ({
+            isUploading: false,
+            uploadMessage: null,
+            viewMode: 'preview',
+            previewFfResult: result,
+            previewInfo,
+            dataset,
+            resolvedPair: computed.pair,
+            hiresByUsername: {},
+            liveHireConflicts: [],
+            conflictModalOpen: false,
+            metrics: computed.metrics,
+            selectedLines: nextLines,
+            focusedLevel: null,
+            expandedIds: [],
+            selectedNodeId: null,
+            highlightedNodeId: null,
+            fitViewNonce: prev.fitViewNonce + 1,
+          }));
+        } else {
+          const result = await parseSalesInWorker(file);
+          const ffToUse = state.previewFfResult ?? state.liveFfResult;
+          const previewInfo: PreviewInfo = {
+            structureFileName:
+              state.previewInfo?.structureFileName ??
+              (state.liveFfResult ? 'Google Sheets (FFAllocation)' : null),
+            salesFileName: file.name,
+          };
+          const dataset = ffToUse
+            ? buildOrgDataset(ffToUse, result, {
+                allocationFileName:
+                  previewInfo.structureFileName ?? 'FFAllocation',
+                salesFileName: file.name,
+                loadedAt: new Date().toISOString(),
+              })
+            : null;
+          const nextLines = dataset
+            ? state.selectedLines.filter((l) =>
+                dataset.availableLines.includes(l),
+              )
+            : [];
+          const computed = recomputeLiveView(
+            dataset,
+            {},
+            [],
+            nextLines,
+            'preview',
+          );
+          set({
+            isUploading: false,
+            uploadMessage: null,
+            viewMode: 'preview',
+            previewSalesResult: result,
+            previewInfo,
+            dataset,
+            resolvedPair: computed.pair,
+            hiresByUsername: {},
+            liveHireConflicts: [],
+            conflictModalOpen: false,
+            metrics: computed.metrics,
+            selectedLines: nextLines,
+          });
+        }
+        return;
+      }
+
       if (kind === 'structure') {
         const result = await parseFFInWorker(file);
         const rawMonth = result.allocationMonth?.trim() ?? '';
@@ -809,12 +1547,22 @@ export const useSfuStore = create<SfuStoreState>((set, get) => ({
 
   setSelectedLines: (lines) => {
     const state = get();
-    const metrics = computeMetricsForState(
-      state.dataset,
-      lines,
-      state.hiresByUsername,
-      state.resolvedPair.isLatestStructureMonth,
-    );
+    const metrics =
+      state.backendMode === 'live'
+        ? state.dataset
+          ? computeDashboardMetrics(
+              state.dataset,
+              lines,
+              state.viewMode === 'live' ? state.hiresByUsername : {},
+              { mode: 'sheet' },
+            )
+          : null
+        : computeMetricsForState(
+            state.dataset,
+            lines,
+            state.hiresByUsername,
+            state.resolvedPair.isLatestStructureMonth,
+          );
     saveUiPreferences({
       selectedLines: lines,
       vacanciesOnly: state.vacanciesOnly,
@@ -1207,4 +1955,5 @@ export const useSfuStore = create<SfuStoreState>((set, get) => ({
         nextConflicts.length > 0 ? true : prev.conflictModalOpen,
     }));
   },
-}));
+  };
+});
