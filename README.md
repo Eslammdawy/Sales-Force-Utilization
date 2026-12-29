@@ -114,3 +114,4 @@ tests/                           # Vitest unit, layout, phase, and acceptance te
 ```
 
 All persistence calls go through `src/repositories/types.ts` (`SfuRepository`), so replacing IndexedDB with a REST/GraphQL backend later requires only implementing that interface.
+# Sales-Force-Utilization
