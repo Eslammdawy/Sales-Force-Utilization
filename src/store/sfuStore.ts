@@ -199,7 +199,11 @@ export interface SfuStoreState {
 
   pendingUpload: PendingUpload | null;
   fitViewNonce: number;
-  focusNodeRequest: { nodeId: string; nonce: number } | null;
+  focusNodeRequest: {
+    nodeId: string;
+    includeChildren?: boolean;
+    nonce: number;
+  } | null;
 
   hydrate: () => Promise<void>;
   submitAccessKey: (key: string) => Promise<void>;
@@ -426,7 +430,7 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
   expandedIds: [],
   highlightedNodeId: null,
   selectedNodeId: null,
-  gaugesCollapsed: false,
+  gaugesCollapsed: true,
   conflictModalOpen: false,
   hiresDrawerOpen: false,
   dqDrawerOpen: false,
@@ -1631,10 +1635,27 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
   toggleExpandNode: (nodeId) => {
     set((prev) => {
       const exists = prev.expandedIds.includes(nodeId);
+      const nextExpandedIds = exists
+        ? prev.expandedIds.filter((id) => id !== nodeId)
+        : [...prev.expandedIds, nodeId];
+      if (!exists && prev.expandedIds.length === 0) {
+        return {
+          expandedIds: nextExpandedIds,
+          focusNodeRequest: {
+            nodeId,
+            includeChildren: true,
+            nonce: (prev.focusNodeRequest?.nonce ?? 0) + 1,
+          },
+        };
+      }
+      if (exists && nextExpandedIds.length === 0) {
+        return {
+          expandedIds: nextExpandedIds,
+          fitViewNonce: prev.fitViewNonce + 1,
+        };
+      }
       return {
-        expandedIds: exists
-          ? prev.expandedIds.filter((id) => id !== nodeId)
-          : [...prev.expandedIds, nodeId],
+        expandedIds: nextExpandedIds,
       };
     });
   },
@@ -1708,16 +1729,7 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
   selectNode: (nodeId) => set({ selectedNodeId: nodeId }),
 
   toggleGaugesCollapsed: () =>
-    set((prev) => {
-      const next = !prev.gaugesCollapsed;
-      saveUiPreferences({
-        selectedLines: prev.selectedLines,
-        vacanciesOnly: prev.vacanciesOnly,
-        gaugesCollapsed: next,
-        theme: prev.theme,
-      });
-      return { gaugesCollapsed: next };
-    }),
+    set((prev) => ({ gaugesCollapsed: !prev.gaugesCollapsed })),
 
   clearError: () => set({ error: null }),
 

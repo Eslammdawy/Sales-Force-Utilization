@@ -153,9 +153,16 @@ test('end-to-end SFU workflow: upload, hire, DQ, export/import, dark mode', asyn
 }) => {
   await page.goto('/');
 
-  // 1. Empty state renders
+  // 1. Empty state renders with favicon & HPG logo
   await expect(
     page.getByText('Load your monthly SFE files to get started'),
+  ).toBeVisible();
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute(
+    'href',
+    '/hpg-logo.jpg',
+  );
+  await expect(
+    page.getByRole('img', { name: 'Hefny Pharma Group logo' }),
   ).toBeVisible();
 
   // 2. Upload Structure & Sales fixtures
@@ -163,8 +170,11 @@ test('end-to-end SFU workflow: upload, hire, DQ, export/import, dark mode', asyn
   await expect(page.getByText('Utilization (Active %) by Level')).toBeVisible();
   await page.getByTestId('header-sales-input').setInputFiles(salesPath);
 
-  // 3. Verify Rep gauge shows 1 active / 1 vacant / 2 total and Month mismatch appears
+  // 3. Gauges start collapsed by default; expand to inspect Rep gauge card
   const repCard = page.getByTitle('Click to focus Rep level in the tree');
+  await expect(repCard).toBeHidden();
+  await page.getByRole('button', { name: 'Utilization (Active %) by Level' }).click();
+  await expect(repCard).toBeVisible();
   await expect(repCard).toContainText('1 active');
   await expect(repCard).toContainText('1 vacant');
   await expect(repCard).toContainText('2 total');
@@ -253,11 +263,13 @@ test('end-to-end SFU workflow: upload, hire, DQ, export/import, dark mode', asyn
   await expect(repCard).toContainText('2 active');
   await expect(repCard).toContainText('0 vacant');
 
-  // 9. Toggle Dark Mode and verify persistence across reload
+  // 9. Toggle Dark Mode and verify persistence across reload (while gauges reset to collapsed)
   await page.getByRole('button', { name: 'Switch to dark mode' }).click();
   await expect(page.locator('html')).toHaveClass(/dark/);
 
   await page.reload();
   await expect(page.locator('html')).toHaveClass(/dark/);
+  await expect(repCard).toBeHidden();
+  await page.getByRole('button', { name: 'Utilization (Active %) by Level' }).click();
   await expect(repCard).toContainText('2 active');
 });

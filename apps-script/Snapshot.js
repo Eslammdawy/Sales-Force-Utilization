@@ -48,6 +48,14 @@ function buildExcludedBumSet_() {
   return set;
 }
 
+function buildExcludedLineSet_() {
+  var set = Object.create(null);
+  for (var i = 0; i < SFU.EXCLUDED_LINES.length; i++) {
+    set[SFU.EXCLUDED_LINES[i].toLowerCase()] = true;
+  }
+  return set;
+}
+
 function buildSnapshotData_(ss, version) {
   var timeZone = ss.getSpreadsheetTimeZone();
   var ffSheet = ss.getSheetByName(SFU.FF_SHEET);
@@ -89,6 +97,7 @@ function buildSnapshotData_(ss, version) {
   }
 
   var excludedSet = buildExcludedBumSet_();
+  var excludedLineSet = buildExcludedLineSet_();
   var ffDateCounts = Object.create(null);
   var rawAllocationRowCount = 0;
   var droppedEmptyEmp5Count = 0;
@@ -98,7 +107,11 @@ function buildSnapshotData_(ss, version) {
   var dmUsernames = Object.create(null);
   var ownRowsByUsername = Object.create(null);
 
+  var colLine = ffColsRaw[ffColMap.line];
   var colEmp5Name = ffColsRaw[ffColMap.emp5Name];
+  var colEmp4Name = ffColsRaw[ffColMap.emp4Name];
+  var colEmp3Name = ffColsRaw[ffColMap.emp3Name];
+  var colEmp2Name = ffColsRaw[ffColMap.emp2Name];
   var colEmp1Username = ffColsRaw[ffColMap.emp1Username];
   var colEmp1Name = ffColsRaw[ffColMap.emp1Name];
   var colEmp2Username = ffColsRaw[ffColMap.emp2Username];
@@ -127,6 +140,25 @@ function buildSnapshotData_(ss, version) {
     var emp5Lower = emp5Name.toLowerCase();
     if (excludedSet[emp5Lower]) {
       droppedExcludedBumCounts[emp5Name] = (droppedExcludedBumCounts[emp5Name] || 0) + 1;
+      continue;
+    }
+
+    var lineVal = cellToString(colLine[r], 'text', timeZone);
+    if (excludedLineSet[lineVal.toLowerCase()]) {
+      continue;
+    }
+
+    var emp1NameVal = cellToString(colEmp1Name[r], 'text', timeZone);
+    var emp2NameVal = cellToString(colEmp2Name[r], 'text', timeZone);
+    var emp3NameVal = cellToString(colEmp3Name[r], 'text', timeZone);
+    var emp4NameVal = cellToString(colEmp4Name[r], 'text', timeZone);
+    if (
+      SFU.IGNORED_EMPLOYEE_NAME_RE.test(emp1NameVal) ||
+      SFU.IGNORED_EMPLOYEE_NAME_RE.test(emp2NameVal) ||
+      SFU.IGNORED_EMPLOYEE_NAME_RE.test(emp3NameVal) ||
+      SFU.IGNORED_EMPLOYEE_NAME_RE.test(emp4NameVal) ||
+      SFU.IGNORED_EMPLOYEE_NAME_RE.test(emp5Name)
+    ) {
       continue;
     }
 

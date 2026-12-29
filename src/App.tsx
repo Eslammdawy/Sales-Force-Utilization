@@ -23,22 +23,17 @@ function HydrationSkeleton() {
       aria-label="Loading stored monthly snapshots"
       className="flex-1 flex flex-col bg-slate-50 dark:bg-slate-950"
     >
-      <div className="shrink-0 border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/50 px-4 py-3">
-        <div className="h-4 w-48 rounded bg-slate-200 dark:bg-slate-800 animate-pulse mb-2.5" />
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-          {[0, 1, 2, 3, 4].map((i) => (
-            <div
-              key={i}
-              className="h-[150px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 flex flex-col justify-between animate-pulse"
-            >
-              <div className="flex justify-between">
-                <div className="h-4 w-12 rounded bg-slate-200 dark:bg-slate-800" />
-                <div className="h-4 w-14 rounded-full bg-slate-200 dark:bg-slate-800" />
-              </div>
-              <div className="mx-auto h-16 w-28 rounded-t-full bg-slate-100 dark:bg-slate-800/80" />
-              <div className="h-3 w-full rounded bg-slate-200 dark:bg-slate-800" />
-            </div>
-          ))}
+      <div className="shrink-0 border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/50 px-4 py-2">
+        <div className="flex items-center gap-3 flex-wrap">
+          <div className="h-4 w-48 rounded bg-slate-200 dark:bg-slate-800 animate-pulse" />
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <div
+                key={i}
+                className="h-5 w-24 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 animate-pulse"
+              />
+            ))}
+          </div>
         </div>
       </div>
 

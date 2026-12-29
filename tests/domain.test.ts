@@ -131,6 +131,88 @@ describe('Sales join rules and safety guards', () => {
     expect(dataset.dataQuality.matchedSalesValue).toBe(215);
     expect(dataset.dataQuality.unmatchedSalesValue).toBe(50);
   });
+
+  it('ignores Non_Promoted line, Unknown/Others names, and unmatched LY-only/zero sales rows while keeping matched LY-only rows', () => {
+    const ff = makeFF([
+      makeAllocRow({
+        emp1Code: 'C1',
+        emp1Username: 'rep_1',
+        emp1Name: 'Active Rep',
+        line: 'Line A',
+      }),
+      // Excluded line (case-insensitive)
+      makeAllocRow({
+        positionId: 'P2',
+        brickId: 'B2',
+        emp1Code: 'C2',
+        emp1Username: 'rep_np',
+        emp1Name: 'NP Rep',
+        line: 'Non_Promoted',
+      }),
+      // Ignored names at Rep and Manager levels
+      makeAllocRow({
+        positionId: 'P3',
+        brickId: 'B3',
+        emp1Code: 'C3',
+        emp1Username: 'rep_unk',
+        emp1Name: 'Unknown_MR_LineA',
+        line: 'Line A',
+      }),
+      makeAllocRow({
+        positionId: 'P4',
+        brickId: 'B4',
+        emp1Code: 'C4',
+        emp1Username: 'rep_oth_mgr',
+        emp1Name: 'Normal Rep Under Others',
+        emp2Name: 'DM_others',
+        line: 'Line A',
+      }),
+    ]);
+
+    const sales = makeSales([
+      // Matched rep with LY-only row -> KEPT on rep
+      makeSalesRow({ employeeCode: 'C1', l1Name: 'Active Rep', targetValue: 0, salesValue: 0, lastYearValue: 500 }),
+      // Excluded line in Sales -> DROPPED
+      makeSalesRow({ employeeCode: 'C9', l1Name: 'Old NP Rep', lineName: 'non_promoted', targetValue: 1000, salesValue: 2000, lastYearValue: 100 }),
+      // Unknown / Others names in Sales (L1..L4) -> DROPPED
+      makeSalesRow({ employeeCode: 'C10', l1Name: 'LineA_unknown_MR', lineName: 'Line A', targetValue: 500, salesValue: 600, lastYearValue: 0 }),
+      makeSalesRow({ employeeCode: 'C11', l1Name: 'Regular Name', l4Name: 'LM1_others', lineName: 'Line A', targetValue: 500, salesValue: 600, lastYearValue: 0 }),
+      // Unmatched LY-only row -> DROPPED
+      makeSalesRow({ employeeCode: 'C12', l1Name: 'Former Rep', lineName: 'Line A', targetValue: 0, salesValue: 0, lastYearValue: 900 }),
+      // Unmatched all-zero row -> DROPPED
+      makeSalesRow({ employeeCode: 'C13', l1Name: 'Zero Rep', lineName: 'Line A', targetValue: 0, salesValue: 0, lastYearValue: 0 }),
+      // Unmatched row with non-zero sales (return) -> KEPT in unmatched
+      makeSalesRow({ employeeCode: 'C14', l1Name: 'Return Rep', lineName: 'Line A', targetValue: 0, salesValue: -200, lastYearValue: 0 }),
+      // Unmatched row with non-zero target -> KEPT in unmatched
+      makeSalesRow({ employeeCode: 'C15', l1Name: 'Target Only Rep', lineName: 'Line A', targetValue: 300, salesValue: 0, lastYearValue: 0 }),
+    ]);
+
+    const dataset = buildOrgDataset(ff, sales);
+
+    expect(dataset.availableLines).toEqual(['Line A']);
+    expect(Object.keys(dataset.positionsById)).not.toContain('rep_np');
+    expect(Object.keys(dataset.positionsById)).not.toContain('rep_unk');
+    expect(Object.keys(dataset.positionsById)).not.toContain('rep_oth_mgr');
+
+    // Matched LY-only row is kept for Active Rep
+    expect(dataset.salesByRepId['rep_1']).toHaveLength(1);
+    expect(dataset.salesByRepId['rep_1']?.[0]?.lastYearValue).toBe(500);
+
+    // Only 3 Sales rows survive: 1 matched LY-only + 2 active unmatched
+    expect(dataset.dataQuality.keptAllocationRowCount).toBe(1);
+    expect(dataset.dataQuality.totalSalesRowCount).toBe(3);
+    expect(dataset.dataQuality.matchCounts).toEqual({
+      emp1Code: 1,
+      emp1Username: 0,
+      emp1Name: 0,
+      unmatched: 2,
+    });
+    expect(dataset.dataQuality.unmatchedSalesRows.map((r) => r.l1Name).sort()).toEqual([
+      'Return Rep',
+      'Target Only Rep',
+    ]);
+    expect(dataset.dataQuality.salesOnlyLines).toEqual([]);
+  });
 });
 
 describe('Metric calculations and thresholds', () => {

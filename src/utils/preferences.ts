@@ -5,14 +5,14 @@ export type ThemeMode = 'light' | 'dark';
 export interface UiPreferences {
   selectedLines: string[];
   vacanciesOnly: boolean;
-  gaugesCollapsed: boolean;
+  gaugesCollapsed?: boolean;
   theme: ThemeMode;
 }
 
 const DEFAULT_PREFS: UiPreferences = {
   selectedLines: [],
   vacanciesOnly: false,
-  gaugesCollapsed: false,
+  gaugesCollapsed: true,
   theme: 'light',
 };
 
@@ -44,11 +44,10 @@ export function loadUiPreferences(): UiPreferences {
       : [];
     const vacanciesOnly =
       typeof record['vacanciesOnly'] === 'boolean' ? record['vacanciesOnly'] : false;
-    const gaugesCollapsed =
-      typeof record['gaugesCollapsed'] === 'boolean' ? record['gaugesCollapsed'] : false;
     const theme: ThemeMode = record['theme'] === 'dark' ? 'dark' : 'light';
 
-    return { selectedLines, vacanciesOnly, gaugesCollapsed, theme };
+    // Always start gauges collapsed on every page load
+    return { selectedLines, vacanciesOnly, gaugesCollapsed: true, theme };
   } catch {
     return { ...DEFAULT_PREFS, selectedLines: [] };
   }
@@ -62,7 +61,6 @@ export function saveUiPreferences(prefs: UiPreferences): void {
       JSON.stringify({
         selectedLines: prefs.selectedLines,
         vacanciesOnly: prefs.vacanciesOnly,
-        gaugesCollapsed: prefs.gaugesCollapsed,
         theme: prefs.theme === 'dark' ? 'dark' : 'light',
       }),
     );

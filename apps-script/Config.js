@@ -9,6 +9,10 @@ var SFU = {
   VACANT_RE: /vac/i,
   // Lower-cased, trimmed. Must match EXCLUDED_BUM_NAMES in src/config/sfuConfig.ts.
   EXCLUDED_BUM_NAMES: ['bum_others', 'mohamrd amin', 'khalid tawfeek'],
+  // Lower-cased, trimmed. Must match EXCLUDED_LINES in src/config/sfuConfig.ts.
+  EXCLUDED_LINES: ['non_promoted'],
+  // Must match IGNORED_EMPLOYEE_NAME_PATTERN in src/config/sfuConfig.ts.
+  IGNORED_EMPLOYEE_NAME_RE: /unknown|others/i,
 
   // kind: text | number | month (Date cells -> YYYYMM) | day (Date cells -> YYYYMMDD)
   FF_COLUMNS: [

@@ -1,4 +1,8 @@
-import { VACANT_PATTERN } from '../config/sfuConfig.ts';
+import {
+  EXCLUDED_LINES,
+  IGNORED_EMPLOYEE_NAME_PATTERN,
+  VACANT_PATTERN,
+} from '../config/sfuConfig.ts';
 import type {
   BrickAllocation,
   DataQualityReport,
@@ -20,6 +24,16 @@ export function normalizeKey(value: string): string {
 
 export function isVacantName(name: string): boolean {
   return VACANT_PATTERN.test(name.trim());
+}
+
+const EXCLUDED_LINE_SET = new Set<string>(EXCLUDED_LINES);
+
+function isExcludedLine(line: string): boolean {
+  return EXCLUDED_LINE_SET.has(normalizeKey(line));
+}
+
+function isIgnoredEmployeeName(name: string): boolean {
+  return IGNORED_EMPLOYEE_NAME_PATTERN.test(name);
 }
 
 interface MutableNode {
@@ -101,7 +115,22 @@ export function buildOrgDataset(
     return node;
   };
 
+  let keptAllocationRowCount = 0;
+
   for (const row of ffResult.rows) {
+    // Defensive filtering so cached/older snapshots immediately respect new rules
+    if (isExcludedLine(row.line)) continue;
+    if (
+      isIgnoredEmployeeName(row.emp1Name) ||
+      isIgnoredEmployeeName(row.emp2Name) ||
+      isIgnoredEmployeeName(row.emp3Name) ||
+      isIgnoredEmployeeName(row.emp4Name) ||
+      isIgnoredEmployeeName(row.emp5Name)
+    ) {
+      continue;
+    }
+
+    keptAllocationRowCount++;
     if (row.line) {
       allAllocationLines.add(row.line);
     }
@@ -250,8 +279,45 @@ export function buildOrgDataset(
 
   const salesRows = salesResult?.rows ?? [];
   const unmatchedL4Map = new Map<string, UnmatchedL4Summary>();
+  let keptSalesRowCount = 0;
 
   for (const row of salesRows) {
+    // Ignore excluded lines (e.g. Non_Promoted)
+    if (isExcludedLine(row.lineName)) {
+      continue;
+    }
+    // Ignore employees whose name contains Unknown or Others
+    if (
+      isIgnoredEmployeeName(row.l1Name) ||
+      isIgnoredEmployeeName(row.l2Name) ||
+      isIgnoredEmployeeName(row.l3Name) ||
+      isIgnoredEmployeeName(row.l4Name)
+    ) {
+      continue;
+    }
+
+    const codeKey = normalizeKey(row.employeeCode);
+    const l1Key = normalizeKey(row.l1Name);
+
+    let matchedRepId: string | null = null;
+    let matchRule: keyof Omit<MatchCounts, 'unmatched'> | null = null;
+    if (codeKey && emp1CodeToRepId.get(codeKey)) {
+      matchedRepId = emp1CodeToRepId.get(codeKey) ?? null;
+      if (matchedRepId) matchRule = 'emp1Code';
+    } else if (codeKey && repUsernameSet.has(codeKey)) {
+      matchedRepId = codeKey;
+      matchRule = 'emp1Username';
+    } else if (l1Key && nonVacantUniqueNameToRepId.get(l1Key)) {
+      matchedRepId = nonVacantUniqueNameToRepId.get(l1Key) ?? null;
+      if (matchedRepId) matchRule = 'emp1Name';
+    }
+
+    // Ignore unmatched rows with zero Target and zero Sales (e.g. LY-only former reps)
+    if (!matchedRepId && row.targetValue === 0 && row.salesValue === 0) {
+      continue;
+    }
+
+    keptSalesRowCount++;
     if (row.lineName) {
       allSalesLines.add(row.lineName);
     }
@@ -263,22 +329,8 @@ export function buildOrgDataset(
       negativeSalesTotal += row.salesValue;
     }
 
-    const codeKey = normalizeKey(row.employeeCode);
-    const l1Key = normalizeKey(row.l1Name);
-
-    let matchedRepId: string | null = null;
-    if (codeKey && emp1CodeToRepId.get(codeKey)) {
-      matchedRepId = emp1CodeToRepId.get(codeKey) ?? null;
-      if (matchedRepId) matchCounts.emp1Code++;
-    } else if (codeKey && repUsernameSet.has(codeKey)) {
-      matchedRepId = codeKey;
-      matchCounts.emp1Username++;
-    } else if (l1Key && nonVacantUniqueNameToRepId.get(l1Key)) {
-      matchedRepId = nonVacantUniqueNameToRepId.get(l1Key) ?? null;
-      if (matchedRepId) matchCounts.emp1Name++;
-    }
-
-    if (matchedRepId) {
+    if (matchedRepId && matchRule) {
+      matchCounts[matchRule]++;
       let bucket = salesByRepId[matchedRepId];
       if (!bucket) {
         bucket = [];
@@ -367,8 +419,8 @@ export function buildOrgDataset(
     rawAllocationRowCount: ffResult.rawRowCount,
     droppedEmptyEmp5Count: ffResult.droppedEmptyEmp5Count,
     droppedExcludedBumCounts: ffResult.droppedExcludedBumCounts,
-    keptAllocationRowCount: ffResult.rows.length,
-    totalSalesRowCount: salesRows.length,
+    keptAllocationRowCount,
+    totalSalesRowCount: keptSalesRowCount,
     matchCounts,
     totalTargetValue,
     matchedTargetValue,

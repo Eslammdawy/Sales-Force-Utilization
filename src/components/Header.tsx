@@ -104,9 +104,11 @@ export function Header() {
       <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 border-b border-slate-100 dark:border-slate-800">
         <div className="flex items-center gap-3 min-w-0 flex-wrap">
           <div className="flex items-center gap-2 shrink-0">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white font-bold text-xs shadow-xs">
-              SFU
-            </div>
+            <img
+              src="/hpg-logo.jpg"
+              alt="Hefny Pharma Group logo"
+              className="h-9 w-9 shrink-0 rounded-lg bg-white object-contain p-0.5 border border-slate-200 dark:border-slate-700 shadow-xs"
+            />
             <div>
               <h1 className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-tight">
                 Sales Force Utilization

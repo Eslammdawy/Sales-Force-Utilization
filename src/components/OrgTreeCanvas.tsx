@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   Background,
   BackgroundVariant,
@@ -15,7 +15,13 @@ import {
   Filter,
   Maximize2,
 } from 'lucide-react';
-import { buildHybridTreeLayout } from '../domain/treeLayout.ts';
+import {
+  buildHybridTreeLayout,
+  MANAGER_NODE_WIDTH,
+  MAX_ROOT_GRID_COLUMNS,
+  ROOT_GRID_GAP_X,
+  ROOT_GRID_MARGIN,
+} from '../domain/treeLayout.ts';
 import { useSfuStore } from '../store/sfuStore.ts';
 import { cn } from '../utils/formatters.ts';
 import { OrgNodeCard, type OrgFlowNode } from './OrgNodeCard.tsx';
@@ -48,6 +54,32 @@ function OrgTreeInner() {
   const clearHighlight = useSfuStore((s) => s.clearHighlight);
 
   const expandedSet = useMemo(() => new Set(expandedIds), [expandedIds]);
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+  const [canvasWidth, setCanvasWidth] = useState(1280);
+
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const width = el.getBoundingClientRect().width;
+      if (width > 0) setCanvasWidth(width);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const rootGridColumns = useMemo(() => {
+    const available = Math.max(
+      MANAGER_NODE_WIDTH,
+      canvasWidth - ROOT_GRID_MARGIN * 2,
+    );
+    const rawCols = Math.floor(
+      (available + ROOT_GRID_GAP_X) / (MANAGER_NODE_WIDTH + ROOT_GRID_GAP_X),
+    );
+    return Math.max(1, Math.min(MAX_ROOT_GRID_COLUMNS, rawCols));
+  }, [canvasWidth]);
 
   const layoutResult = useMemo(() => {
     if (!dataset || !metrics) {
@@ -56,6 +88,7 @@ function OrgTreeInner() {
         edges: [],
         totalVisibleCount: 0,
         visibleVacantCount: 0,
+        isRootGrid: false,
       };
     }
     return buildHybridTreeLayout({
@@ -64,8 +97,9 @@ function OrgTreeInner() {
       includedNodeIds: metrics.includedNodeIds,
       expandedIds: expandedSet,
       vacanciesOnly,
+      rootGridColumns,
     });
-  }, [dataset, metrics, expandedSet, vacanciesOnly]);
+  }, [dataset, metrics, expandedSet, vacanciesOnly, rootGridColumns]);
 
   const flowNodes = useMemo<OrgFlowNode[]>(() => {
     if (!metrics) return [];
@@ -135,23 +169,47 @@ function OrgTreeInner() {
   useEffect(() => {
     if (flowNodes.length === 0) return;
     const raf = requestAnimationFrame(() => {
-      void fitView({ padding: 0.16, duration: 280 });
+      if (layoutResult.isRootGrid) {
+        void fitView({ padding: 0.06, maxZoom: 1.15, duration: 260 });
+      } else {
+        void fitView({ padding: 0.1, duration: 280 });
+      }
     });
     return () => cancelAnimationFrame(raf);
   }, [fitViewNonce, fitView]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!focusNodeRequest) return;
+    if (flowNodes.length === 0 || !layoutResult.isRootGrid) return;
     const raf = requestAnimationFrame(() => {
-      void fitView({
-        nodes: [{ id: focusNodeRequest.nodeId }],
-        maxZoom: 1.15,
-        padding: 0.45,
-        duration: 420,
-      });
+      void fitView({ padding: 0.06, maxZoom: 1.15, duration: 200 });
     });
     return () => cancelAnimationFrame(raf);
-  }, [focusNodeRequest, fitView]);
+  }, [rootGridColumns, layoutResult.isRootGrid, fitView]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!focusNodeRequest) return;
+    const raf = requestAnimationFrame(() => {
+      if (focusNodeRequest.includeChildren) {
+        const childTargets = layoutResult.edges
+          .filter((e) => e.source === focusNodeRequest.nodeId)
+          .map((e) => ({ id: e.target }));
+        void fitView({
+          nodes: [{ id: focusNodeRequest.nodeId }, ...childTargets],
+          maxZoom: 1.05,
+          padding: 0.18,
+          duration: 360,
+        });
+      } else {
+        void fitView({
+          nodes: [{ id: focusNodeRequest.nodeId }],
+          maxZoom: 1.15,
+          padding: 0.45,
+          duration: 420,
+        });
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [focusNodeRequest, fitView]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleCanvasKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement | null;
@@ -244,6 +302,7 @@ function OrgTreeInner() {
       </div>
 
       <div
+        ref={canvasRef}
         data-theme={theme}
         onKeyDown={handleCanvasKeyDown}
         className={cn(
@@ -264,7 +323,7 @@ function OrgTreeInner() {
           maxZoom={1.75}
           onlyRenderVisibleElements
           fitView
-          fitViewOptions={{ padding: 0.16 }}
+          fitViewOptions={{ padding: 0.06, maxZoom: 1.15 }}
           proOptions={{ hideAttribution: true }}
         >
           <Background

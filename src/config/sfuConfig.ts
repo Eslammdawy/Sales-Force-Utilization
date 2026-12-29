@@ -4,6 +4,10 @@ export const EXCLUDED_BUM_NAMES = [
   'khalid tawfeek',
 ] as const;
 
+export const EXCLUDED_LINES = ['non_promoted'] as const;
+
+export const IGNORED_EMPLOYEE_NAME_PATTERN = /unknown|others/i;
+
 export const VACANT_PATTERN = /vac/i;
 
 export const UTILIZATION_THRESHOLDS = {

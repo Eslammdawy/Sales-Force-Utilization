@@ -13,6 +13,11 @@ export const REP_NODE_HEIGHT = 128;
 export const REP_INDENT_X = 20;
 export const REP_TOP_GAP = 24;
 export const REP_VERTICAL_GAP = 14;
+export const ROOT_GRID_GAP_X = 24;
+export const ROOT_GRID_GAP_Y = 24;
+export const ROOT_GRID_MARGIN = 24;
+export const DEFAULT_ROOT_GRID_COLUMNS = 4;
+export const MAX_ROOT_GRID_COLUMNS = 5;
 
 export interface LayoutNodeItem {
   id: string;
@@ -39,6 +44,7 @@ export interface HybridTreeLayoutInput {
   includedNodeIds: Set<string>;
   expandedIds: Set<string>;
   vacanciesOnly: boolean;
+  rootGridColumns?: number;
 }
 
 export interface HybridTreeLayoutResult {
@@ -46,6 +52,7 @@ export interface HybridTreeLayoutResult {
   edges: LayoutEdgeItem[];
   totalVisibleCount: number;
   visibleVacantCount: number;
+  isRootGrid: boolean;
 }
 
 export function getAncestorIds(dataset: ParsedDataset, nodeId: string): string[] {
@@ -213,6 +220,56 @@ export function buildHybridTreeLayout(
       edges: [],
       totalVisibleCount: 0,
       visibleVacantCount: 0,
+      isRootGrid: false,
+    };
+  }
+
+  const isRootGrid =
+    managerEdges.length === 0 && expandedDmRepChildren.size === 0;
+
+  if (isRootGrid) {
+    const cols = Math.max(
+      1,
+      Math.min(
+        visibleRoots.length,
+        input.rootGridColumns ?? DEFAULT_ROOT_GRID_COLUMNS,
+      ),
+    );
+    const nodes: LayoutNodeItem[] = [];
+    let visibleVacantCount = 0;
+
+    for (let i = 0; i < visibleRoots.length; i++) {
+      const id = visibleRoots[i]!;
+      const info = visibleManagers.get(id);
+      if (!info) continue;
+
+      if (nodeMetricsById[id]?.isVacant) {
+        visibleVacantCount++;
+      }
+
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const x = ROOT_GRID_MARGIN + col * (MANAGER_NODE_WIDTH + ROOT_GRID_GAP_X);
+      const y =
+        ROOT_GRID_MARGIN + row * (MANAGER_NODE_HEIGHT + ROOT_GRID_GAP_Y);
+
+      nodes.push({
+        id,
+        position: { x, y },
+        width: MANAGER_NODE_WIDTH,
+        height: MANAGER_NODE_HEIGHT,
+        visibleChildCount: info.visibleChildIds.length,
+        isExpanded: info.isExpanded,
+        isRep: false,
+      });
+    }
+
+    return {
+      nodes,
+      edges: [],
+      totalVisibleCount: nodes.length,
+      visibleVacantCount,
+      isRootGrid: true,
     };
   }
 
@@ -317,5 +374,6 @@ export function buildHybridTreeLayout(
     edges,
     totalVisibleCount: nodes.length,
     visibleVacantCount,
+    isRootGrid: false,
   };
 }

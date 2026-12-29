@@ -2,6 +2,8 @@ import * as XLSX from 'xlsx';
 import {
   ACCEPTED_SALES_SHEETS,
   EXCLUDED_BUM_NAMES,
+  EXCLUDED_LINES,
+  IGNORED_EMPLOYEE_NAME_PATTERN,
   REQUIRED_FF_COLUMNS,
   REQUIRED_FF_SHEET,
   REQUIRED_SALES_COLUMNS,
@@ -16,6 +18,7 @@ import type {
 import { validateRequiredColumns } from './schemas.ts';
 
 const EXCLUDED_BUM_SET = new Set<string>(EXCLUDED_BUM_NAMES);
+const EXCLUDED_LINE_SET = new Set<string>(EXCLUDED_LINES);
 
 type CellKind = 'text' | 'month' | 'day';
 
@@ -170,6 +173,27 @@ export function parseFFAllocationBuffer(buffer: ArrayBuffer): ParseFFResult {
       continue;
     }
 
+    // Rule 3: Drop rows for excluded lines (e.g. Non_Promoted)
+    const line = cellToString(raw[iLine]);
+    if (EXCLUDED_LINE_SET.has(line.toLowerCase())) {
+      continue;
+    }
+
+    // Rule 4: Drop rows where any level employee name contains Unknown or Others
+    const emp1Name = cellToString(raw[iEmp1Name]);
+    const emp2Name = cellToString(raw[iEmp2Name]);
+    const emp3Name = cellToString(raw[iEmp3Name]);
+    const emp4Name = cellToString(raw[iEmp4Name]);
+    if (
+      IGNORED_EMPLOYEE_NAME_PATTERN.test(emp1Name) ||
+      IGNORED_EMPLOYEE_NAME_PATTERN.test(emp2Name) ||
+      IGNORED_EMPLOYEE_NAME_PATTERN.test(emp3Name) ||
+      IGNORED_EMPLOYEE_NAME_PATTERN.test(emp4Name) ||
+      IGNORED_EMPLOYEE_NAME_PATTERN.test(emp5Name)
+    ) {
+      continue;
+    }
+
     const date = cellToString(raw[iDate], 'month');
     if (date) {
       dateCounts.set(date, (dateCounts.get(date) ?? 0) + 1);
@@ -179,18 +203,18 @@ export function parseFFAllocationBuffer(buffer: ArrayBuffer): ParseFFResult {
       positionId: cellToString(raw[iPositionId]),
       brickId: cellToString(raw[iBrickId]),
       brick: cellToString(raw[iBrick]),
-      line: cellToString(raw[iLine]),
+      line,
       share: cellToNumber(raw[iShare]),
       date,
       hiringDate: cellToString(raw[iHiringDate], 'day'),
       emp1Code: cellToString(raw[iEmp1Code]),
-      emp1Name: cellToString(raw[iEmp1Name]),
+      emp1Name,
       emp1Username: cellToString(raw[iEmp1Username]),
-      emp2Name: cellToString(raw[iEmp2Name]),
+      emp2Name,
       emp2Username: cellToString(raw[iEmp2Username]),
-      emp3Name: cellToString(raw[iEmp3Name]),
+      emp3Name,
       emp3Username: cellToString(raw[iEmp3Username]),
-      emp4Name: cellToString(raw[iEmp4Name]),
+      emp4Name,
       emp4Username: cellToString(raw[iEmp4Username]),
       emp5Name,
       emp5Username: cellToString(raw[iEmp5Username]),

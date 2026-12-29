@@ -29,8 +29,8 @@ describe('SFU acceptance checks against real Data/ workbooks', () => {
   });
   const metrics = computeDashboardMetrics(dataset, [], {});
 
-  it('keeps exactly 10,542 FFAllocation rows after filtering', () => {
-    expect(dataset.dataQuality.keptAllocationRowCount).toBe(10542);
+  it('keeps exactly 10,129 FFAllocation rows after filtering', () => {
+    expect(dataset.dataQuality.keptAllocationRowCount).toBe(10129);
     expect(dataset.dataQuality.rawAllocationRowCount).toBe(61533);
     expect(dataset.dataQuality.droppedEmptyEmp5Count).toBe(44502);
   });
@@ -39,27 +39,27 @@ describe('SFU acceptance checks against real Data/ workbooks', () => {
     const byLevel = new Map(metrics.levelUtilization.map((m) => [m.level, m]));
 
     expect(byLevel.get('Rep')).toMatchObject({
-      total: 596,
-      vacant: 191,
-      active: 405,
+      total: 583,
+      vacant: 189,
+      active: 394,
       status: 'red',
     });
     expect(byLevel.get('DM')).toMatchObject({
-      total: 115,
+      total: 104,
       vacant: 20,
-      active: 95,
+      active: 84,
       status: 'amber',
     });
     expect(byLevel.get('AM')).toMatchObject({
-      total: 38,
+      total: 30,
       vacant: 22,
-      active: 16,
+      active: 8,
       status: 'red',
     });
     expect(byLevel.get('LM')).toMatchObject({
-      total: 21,
+      total: 13,
       vacant: 9,
-      active: 12,
+      active: 4,
       status: 'red',
     });
     expect(byLevel.get('BUM')).toMatchObject({
@@ -69,30 +69,39 @@ describe('SFU acceptance checks against real Data/ workbooks', () => {
       status: 'green',
     });
 
-    expect(byLevel.get('Rep')?.utilizationPct).toBeCloseTo(67.95, 1);
-    expect(byLevel.get('DM')?.utilizationPct).toBeCloseTo(82.61, 1);
-    expect(byLevel.get('AM')?.utilizationPct).toBeCloseTo(42.11, 1);
-    expect(byLevel.get('LM')?.utilizationPct).toBeCloseTo(57.14, 1);
+    expect(byLevel.get('Rep')?.utilizationPct).toBeCloseTo(67.58, 1);
+    expect(byLevel.get('DM')?.utilizationPct).toBeCloseTo(80.77, 1);
+    expect(byLevel.get('AM')?.utilizationPct).toBeCloseTo(26.67, 1);
+    expect(byLevel.get('LM')?.utilizationPct).toBeCloseTo(30.77, 1);
     expect(byLevel.get('BUM')?.utilizationPct).toBeCloseTo(100.0, 1);
   });
 
-  it('matches target and sales totals, match percentages, and top unmatched groups', () => {
+  it('matches target and sales totals, match percentages, and excludes Non_Promoted, Unknown/Others, and LY-only unmatched rows', () => {
     const dq = dataset.dataQuality;
 
-    expect(Math.abs(dq.totalTargetValue - 109_975_000)).toBeLessThanOrEqual(5000);
+    expect(Math.abs(dq.totalTargetValue - 109_898_000)).toBeLessThanOrEqual(5000);
     expect(dq.matchedTargetPct).not.toBeNull();
-    expect(Math.abs((dq.matchedTargetPct ?? 0) - 87.8)).toBeLessThanOrEqual(0.1);
+    expect(Math.abs((dq.matchedTargetPct ?? 0) - 87.79)).toBeLessThanOrEqual(0.1);
 
-    expect(Math.abs(dq.totalSalesValue - 130_080_000)).toBeLessThanOrEqual(5000);
+    expect(Math.abs(dq.totalSalesValue - 79_209_000)).toBeLessThanOrEqual(5000);
     expect(dq.matchedSalesPct).not.toBeNull();
-    expect(Math.abs((dq.matchedSalesPct ?? 0) - 54.75)).toBeLessThanOrEqual(0.1);
+    expect(Math.abs((dq.matchedSalesPct ?? 0) - 89.36)).toBeLessThanOrEqual(0.1);
 
-    const dummy = dq.unmatchedByL4.find((g) => g.groupName === 'LM_Dummy');
-    const others = dq.unmatchedByL4.find((g) => g.groupName === 'LM1_others');
-    expect(dummy).toBeDefined();
-    expect(others).toBeDefined();
-    expect(Math.abs((dummy?.salesValue ?? 0) - 42_200_000)).toBeLessThanOrEqual(100_000);
-    expect(Math.abs((others?.salesValue ?? 0) - 10_200_000)).toBeLessThanOrEqual(100_000);
+    // Non_Promoted excluded everywhere
+    expect(dataset.availableLines.some((l) => /non_promoted/i.test(l))).toBe(false);
+    expect(dq.salesOnlyLines.some((l) => /non_promoted/i.test(l))).toBe(false);
+
+    // No Unknown or Others employees anywhere on the tree
+    for (const pos of Object.values(dataset.positionsById)) {
+      expect(/unknown|others/i.test(pos.displayName)).toBe(false);
+    }
+
+    // No excluded lines, Unknown/Others names, or LY-only/all-zero rows in unmatchedSalesRows
+    for (const row of dq.unmatchedSalesRows) {
+      expect(/non_promoted/i.test(row.lineName)).toBe(false);
+      expect(/unknown|others/i.test(row.l1Name)).toBe(false);
+      expect(row.targetValue === 0 && row.salesValue === 0).toBe(false);
+    }
   });
 
   it('conserves target and sales totals without double counting', () => {

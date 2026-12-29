@@ -146,18 +146,29 @@ describe('Hybrid TB tree layout and vacancy filtering', () => {
   const dataset = buildOrgDataset(ffResult, salesResult);
   const metrics = computeDashboardMetrics(dataset, [], {});
 
-  it('starts collapsed with 9 BUMs and 0 edges', () => {
+  it('starts collapsed with 9 BUMs in a multi-row grid and 0 edges', () => {
     const layout = buildHybridTreeLayout({
       dataset,
       nodeMetricsById: metrics.nodeMetricsById,
       includedNodeIds: metrics.includedNodeIds,
       expandedIds: new Set(),
       vacanciesOnly: false,
+      rootGridColumns: 4,
     });
 
     expect(layout.nodes).toHaveLength(9);
     expect(layout.edges).toHaveLength(0);
+    expect(layout.isRootGrid).toBe(true);
     expect(layout.nodes.every((n) => !n.isRep)).toBe(true);
+
+    // Multi-row grid (9 nodes across 4 columns => 3 rows) with zero overlaps
+    const distinctRows = new Set(layout.nodes.map((n) => n.position.y));
+    expect(distinctRows.size).toBe(3);
+    for (let i = 0; i < layout.nodes.length; i++) {
+      for (let j = i + 1; j < layout.nodes.length; j++) {
+        expect(boxesOverlap(layout.nodes[i]!, layout.nodes[j]!)).toBe(false);
+      }
+    }
   });
 
   it('expands accurately to each requested OrgLevel', () => {
@@ -171,8 +182,9 @@ describe('Hybrid TB tree layout and vacancy filtering', () => {
       expandedIds: dmExpanded,
       vacanciesOnly: false,
     });
-    // 9 BUM + 21 LM + 38 AM + 115 DM = 183 manager positions
-    expect(dmLayout.nodes).toHaveLength(183);
+    // 9 BUM + 13 LM + 30 AM + 104 DM = 156 manager positions
+    expect(dmLayout.isRootGrid).toBe(false);
+    expect(dmLayout.nodes).toHaveLength(156);
     expect(dmLayout.nodes.every((n) => !n.isRep)).toBe(true);
 
     const repExpanded = new Set(
@@ -185,10 +197,11 @@ describe('Hybrid TB tree layout and vacancy filtering', () => {
       expandedIds: repExpanded,
       vacanciesOnly: false,
     });
-    expect(repLayout.nodes).toHaveLength(779);
+    // 156 managers + 583 reps = 739 total positions
+    expect(repLayout.nodes).toHaveLength(739);
   });
 
-  it('stacks Reps vertically beneath their DM with zero overlap across all 779 nodes', () => {
+  it('stacks Reps vertically beneath their DM with zero overlap across all 739 nodes', () => {
     const allExpanded = new Set(
       getAllExpandableIds(dataset, metrics.includedNodeIds, null),
     );
@@ -200,9 +213,9 @@ describe('Hybrid TB tree layout and vacancy filtering', () => {
       vacanciesOnly: false,
     });
 
-    expect(layout.nodes).toHaveLength(779);
+    expect(layout.nodes).toHaveLength(739);
 
-    // Check zero pairwise bounding-box overlap across all 779 nodes
+    // Check zero pairwise bounding-box overlap across all 739 nodes
     for (let i = 0; i < layout.nodes.length; i++) {
       const a = layout.nodes[i]!;
       for (let j = i + 1; j < layout.nodes.length; j++) {

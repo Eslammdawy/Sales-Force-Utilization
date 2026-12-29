@@ -37,9 +37,11 @@ export function AccessKeyGate() {
     <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-6">
       <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-7 shadow-lg">
         <div className="flex items-center gap-3 mb-5">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white font-bold text-sm shadow-xs shrink-0">
-            SFU
-          </div>
+          <img
+            src="/hpg-logo.jpg"
+            alt="Hefny Pharma Group logo"
+            className="h-11 w-11 shrink-0 rounded-xl bg-white object-contain p-0.5 border border-slate-200 dark:border-slate-700 shadow-xs"
+          />
           <div>
             <h1 className="text-base font-bold text-slate-900 dark:text-slate-100 leading-tight">
               Sales Force Utilization

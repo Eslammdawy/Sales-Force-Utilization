@@ -277,7 +277,7 @@ describe('Phase 4 collectNodeBricks helper', () => {
     expect(dmBricksLineA.rows.every((r) => r.line === 'Line A')).toBe(true);
   });
 
-  it('rolls up all 10,542 brick rows across real BUMs and keeps Share values in 0..1 scale', () => {
+  it('rolls up all 10,129 brick rows across real BUMs and keeps Share values in 0..1 scale', () => {
     const ffPath = path.resolve(
       process.cwd(),
       'Data',
@@ -299,7 +299,7 @@ describe('Phase 4 collectNodeBricks helper', () => {
       }
     }
 
-    expect(totalRows).toBe(10542);
+    expect(totalRows).toBe(10129);
     expect(outOfRangeShares).toBe(0);
   });
 });
@@ -321,18 +321,18 @@ describe('Phase 4 formatters and preferences', () => {
     expect(formatSharePercent(0)).toBe('0%');
   });
 
-  it('handles missing localStorage gracefully in Node environment', () => {
+  it('handles missing localStorage gracefully in Node environment and always defaults gaugesCollapsed to true', () => {
     expect(loadUiPreferences()).toEqual({
       selectedLines: [],
       vacanciesOnly: false,
-      gaugesCollapsed: false,
+      gaugesCollapsed: true,
       theme: 'light',
     });
     expect(() =>
       saveUiPreferences({
         selectedLines: ['Line A'],
         vacanciesOnly: true,
-        gaugesCollapsed: true,
+        gaugesCollapsed: false,
         theme: 'light',
       }),
     ).not.toThrow();

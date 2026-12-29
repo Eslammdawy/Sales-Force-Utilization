@@ -29,6 +29,10 @@ describe('Excel vs Google Sheets sync parity', () => {
       ['P2', 'B1', 'Brick A', 'Line1', '0.666666666667', 202611, '', '1002', 'Cairo_Vacant_1', 'rep_2', 'DM One', 'dm_1', 'AM One', 'am_1', 'LM One', 'lm_1', 'BUM One', 'bum_1'],
       // Excluded BUM
       ['P3', 'B2', 'Brick B', 'Line1', 1, 202611, '', '1003', 'Rep Ex', 'rep_3', 'DM Ex', 'dm_ex', 'AM Ex', 'am_ex', 'LM Ex', 'lm_ex', 'BUM_others', 'bum_ex'],
+      // Excluded line (Non_Promoted)
+      ['P5', 'B4', 'Brick D', 'Non_Promoted', 1, 202611, '', '1005', 'Rep NP', 'rep_np', 'DM One', 'dm_1', 'AM One', 'am_1', 'LM One', 'lm_1', 'BUM One', 'bum_1'],
+      // Ignored Unknown/Others employee
+      ['P6', 'B5', 'Brick E', 'Line1', 1, 202611, '', '1006', 'Unknown_MR_Line1', 'rep_unk', 'DM One', 'dm_1', 'AM One', 'am_1', 'LM One', 'lm_1', 'BUM One', 'bum_1'],
       // Empty Emp5Name (DM own row)
       ['P4', 'B3', 'Brick C', 'Line1', 1, 202611, 20230610, '1004', 'DM One', 'dm_1', '', '', '', '', '', '', '', ''],
     ];
@@ -42,6 +46,9 @@ describe('Excel vs Google Sheets sync parity', () => {
       ['Rep Alpha', 'DM One', 'AM One', 'LM One', 1001, 'Line1', 'BrandX', 'Item 1', 1000, 1200, 900, new Date(2026, 10, 1)],
       ['Rep Alpha', 'DM One', 'AM One', 'LM One', '1001', 'Line1', 'BrandX', 'Item 2', 500, -100, 400, 202611],
       ['Ghost', 'L2G', 'L3G', 'LM_Dummy', '9999', 'Line2', 'BrandY', 'Item Orphan', 300, 250, 200, 202611],
+      ['NP Ghost', 'L2G', 'L3G', 'LM_NP', '8888', 'Non_Promoted', 'BrandN', 'Item NP', 100, 200, 50, 202611],
+      ['Unknown_MR_Line1', 'L2G', 'L3G', 'LM_U', '1006', 'Line1', 'BrandU', 'Item U', 100, 50, 0, 202611],
+      ['Former Rep', 'L2G', 'L3G', 'LM_F', '7777', 'Line1', 'BrandF', 'Item F', 0, 0, 999, 202611],
     ];
 
     // 1. Excel path
