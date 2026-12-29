@@ -1,0 +1,19 @@
+# Confidential data files
+/data
+/Data
+*.xlsx
+*.xls
+
+# Dependencies & build outputs
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+coverage/
+playwright-report/
+test-results/
+
+# Local environment files
+.env
+.env.*
+!.env.example

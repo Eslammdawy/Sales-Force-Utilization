@@ -1,0 +1,377 @@
+import { describe, expect, it } from 'vitest';
+import { buildOrgDataset } from '../src/domain/buildOrgAndJoin.ts';
+import {
+  computeDashboardMetrics,
+  detectHireConflicts,
+  getAchievementStatus,
+  getUtilizationStatus,
+} from '../src/domain/calculateMetrics.ts';
+import { HireRecordSchema } from '../src/domain/schemas.ts';
+import type {
+  AllocationRow,
+  HireRecord,
+  ParseFFResult,
+  ParseSalesResult,
+  SalesRow,
+} from '../src/types/domain.ts';
+
+function makeAllocRow(overrides: Partial<AllocationRow>): AllocationRow {
+  return {
+    positionId: 'P1',
+    brickId: 'B1',
+    brick: 'Nasr City',
+    line: 'Line A',
+    share: 1,
+    date: '202612',
+    hiringDate: '',
+    emp1Code: 'C1',
+    emp1Name: 'Alice Rep',
+    emp1Username: 'rep_1',
+    emp2Name: 'Dan DM',
+    emp2Username: 'dm_1',
+    emp3Name: 'Amy AM',
+    emp3Username: 'am_1',
+    emp4Name: 'Leo LM',
+    emp4Username: 'lm_1',
+    emp5Name: 'Bob BUM',
+    emp5Username: 'bum_1',
+    ...overrides,
+  };
+}
+
+function makeSalesRow(overrides: Partial<SalesRow>): SalesRow {
+  return {
+    l1Name: '',
+    l2Name: '',
+    l3Name: '',
+    l4Name: 'LM_X',
+    employeeCode: '',
+    lineName: 'Line A',
+    brandName: 'Brand X',
+    itemName: 'Item 1',
+    targetValue: 100,
+    salesValue: 90,
+    lastYearValue: 80,
+    date: '202612',
+    ...overrides,
+  };
+}
+
+function makeFF(rows: AllocationRow[]): ParseFFResult {
+  return {
+    rows,
+    allocationMonth: '202612',
+    rawRowCount: rows.length,
+    droppedEmptyEmp5Count: 0,
+    droppedExcludedBumCounts: {},
+  };
+}
+
+function makeSales(rows: SalesRow[]): ParseSalesResult {
+  return {
+    rows,
+    salesMonth: '202612',
+    rawRowCount: rows.length,
+  };
+}
+
+describe('Sales join rules and safety guards', () => {
+  it('matches Rule 1 (emp1Code), Rule 2 (emp1Username), and safe Rule 3 (unique non-vacant emp1Name)', () => {
+    const ff = makeFF([
+      makeAllocRow({
+        emp1Code: 'C1',
+        emp1Username: 'rep_1',
+        emp1Name: 'Alice Unique',
+      }),
+      makeAllocRow({
+        positionId: 'P2',
+        brickId: 'B2',
+        emp1Code: 'C2',
+        emp1Username: 'rep_2',
+        emp1Name: 'Vacant_MR_2',
+      }),
+      makeAllocRow({
+        positionId: 'P3',
+        brickId: 'B3',
+        emp1Code: 'C3',
+        emp1Username: 'rep_3',
+        emp1Name: 'Sam Duplicate',
+      }),
+      makeAllocRow({
+        positionId: 'P4',
+        brickId: 'B4',
+        emp1Code: 'C4',
+        emp1Username: 'rep_4',
+        emp1Name: 'Sam Duplicate',
+      }),
+    ]);
+
+    const sales = makeSales([
+      // Rule 1 match by emp1Code (case-insensitive trimmed)
+      makeSalesRow({ employeeCode: ' c1 ', l1Name: 'Other Name', targetValue: 100, salesValue: 110 }),
+      // Rule 2 match by emp1Username
+      makeSalesRow({ employeeCode: 'REP_2', l1Name: 'Vacant', targetValue: 50, salesValue: 25 }),
+      // Rule 3 match by unique non-vacant name
+      makeSalesRow({ employeeCode: 'UNKNOWN', l1Name: ' alice unique ', targetValue: 100, salesValue: 80 }),
+      // Rule 3 REJECTED: vacant name
+      makeSalesRow({ employeeCode: '', l1Name: 'Vacant_MR_2', targetValue: 40, salesValue: 20 }),
+      // Rule 3 REJECTED: duplicate/ambiguous name
+      makeSalesRow({ employeeCode: '', l1Name: 'Sam Duplicate', targetValue: 60, salesValue: 30 }),
+    ]);
+
+    const dataset = buildOrgDataset(ff, sales);
+    expect(dataset.dataQuality.matchCounts).toEqual({
+      emp1Code: 1,
+      emp1Username: 1,
+      emp1Name: 1,
+      unmatched: 2,
+    });
+    expect(dataset.dataQuality.matchedTargetValue).toBe(250);
+    expect(dataset.dataQuality.unmatchedTargetValue).toBe(100);
+    expect(dataset.dataQuality.matchedSalesValue).toBe(215);
+    expect(dataset.dataQuality.unmatchedSalesValue).toBe(50);
+  });
+});
+
+describe('Metric calculations and thresholds', () => {
+  it('applies exact Utilization and Achievement gauge thresholds', () => {
+    expect(getUtilizationStatus(79.9)).toBe('red');
+    expect(getUtilizationStatus(80.0)).toBe('amber');
+    expect(getUtilizationStatus(89.9)).toBe('amber');
+    expect(getUtilizationStatus(90.0)).toBe('green');
+
+    expect(getAchievementStatus(89.9)).toBe('red');
+    expect(getAchievementStatus(90.0)).toBe('green');
+  });
+
+  it('handles zero target as null achievementPct, retains negative returns, and rolls up summed values (never averages %)', () => {
+    const ff = makeFF([
+      makeAllocRow({ emp1Code: 'C1', emp1Username: 'rep_1', emp1Name: 'Rep 1' }),
+      makeAllocRow({ emp1Code: 'C2', emp1Username: 'rep_2', emp1Name: 'Rep 2', brickId: 'B2' }),
+      makeAllocRow({ emp1Code: 'C3', emp1Username: 'rep_3', emp1Name: 'Rep 3', brickId: 'B3' }),
+    ]);
+    const sales = makeSales([
+      // Rep 1: 100% (100/100)
+      makeSalesRow({ employeeCode: 'C1', targetValue: 100, salesValue: 100 }),
+      // Rep 2: 50% (500/1000) with a -100 return included -> 400/1000 = 40%
+      makeSalesRow({ employeeCode: 'C2', targetValue: 1000, salesValue: 500 }),
+      makeSalesRow({ employeeCode: 'C2', targetValue: 0, salesValue: -100 }),
+      // Rep 3: zero target -> null achievementPct
+      makeSalesRow({ employeeCode: 'C3', targetValue: 0, salesValue: 50 }),
+    ]);
+
+    const dataset = buildOrgDataset(ff, sales);
+    const metrics = computeDashboardMetrics(dataset, [], {});
+
+    expect(metrics.nodeMetricsById['rep_3']?.achievementPct).toBeNull();
+    expect(metrics.nodeMetricsById['rep_2']?.salesValue).toBe(400);
+    // Manager sum: (100 + 400 + 50) / (100 + 1000 + 0) = 550 / 1100 = 50% (NOT average of 100% and 40% = 70%)
+    expect(metrics.nodeMetricsById['dm_1']?.achievementPct).toBeCloseTo(50, 5);
+    expect(metrics.nodeMetricsById['dm_1']?.achievementStatus).toBe('red');
+    expect(dataset.dataQuality.negativeSalesRowCount).toBe(1);
+    expect(dataset.dataQuality.negativeSalesTotal).toBe(-100);
+  });
+
+  it('counts multi-line managers once when filtered to one line and rolls up only filtered reps', () => {
+    const ff = makeFF([
+      makeAllocRow({
+        line: 'Line A',
+        emp1Code: 'C1',
+        emp1Username: 'rep_a',
+        emp2Username: 'dm_a',
+        emp3Username: 'am_a',
+        emp4Username: 'lm_shared',
+        emp5Username: 'bum_shared',
+      }),
+      makeAllocRow({
+        line: 'Line B',
+        brickId: 'B2',
+        emp1Code: 'C2',
+        emp1Username: 'rep_b',
+        emp2Username: 'dm_b',
+        emp3Username: 'am_b',
+        emp4Username: 'lm_shared',
+        emp5Username: 'bum_shared',
+      }),
+    ]);
+    const sales = makeSales([
+      makeSalesRow({ employeeCode: 'C1', lineName: 'Line A', targetValue: 200, salesValue: 180 }),
+      makeSalesRow({ employeeCode: 'C2', lineName: 'Line B', targetValue: 1000, salesValue: 100 }),
+    ]);
+
+    const dataset = buildOrgDataset(ff, sales);
+    const filtered = computeDashboardMetrics(dataset, ['Line A'], {});
+
+    expect(filtered.nodeMetricsById['lm_shared']?.lines).toEqual(['Line A']);
+    expect(filtered.nodeMetricsById['lm_shared']?.targetValue).toBe(200);
+    expect(filtered.nodeMetricsById['lm_shared']?.salesValue).toBe(180);
+    expect(filtered.nodeMetricsById['lm_shared']?.achievementPct).toBeCloseTo(90, 5);
+    expect(filtered.nodeMetricsById['lm_shared']?.achievementStatus).toBe('green');
+    expect(filtered.levelUtilization.find((l) => l.level === 'LM')?.total).toBe(1);
+    expect(filtered.levelUtilization.find((l) => l.level === 'Rep')?.total).toBe(1);
+  });
+});
+
+describe('Hires, conflict detection, and Zod validation', () => {
+  it('updates utilization when hiring into vacant Rep or Manager and restores vacancy when removed', () => {
+    const ff = makeFF([
+      makeAllocRow({
+        emp1Username: 'rep_vac',
+        emp1Name: 'Vacant Rep',
+        emp2Username: 'dm_vac',
+        emp2Name: 'Vacant DM',
+      }),
+    ]);
+    const dataset = buildOrgDataset(ff, makeSales([]));
+
+    const before = computeDashboardMetrics(dataset, [], {});
+    expect(before.levelUtilization.find((l) => l.level === 'Rep')?.vacant).toBe(1);
+    expect(before.levelUtilization.find((l) => l.level === 'DM')?.vacant).toBe(1);
+
+    const hires: Record<string, HireRecord> = {
+      rep_vac: {
+        positionUsername: 'rep_vac',
+        level: 'Rep',
+        employeeName: 'Mona Ali',
+        hiringDate: '2026-12-15',
+        salaryEgp: 18000,
+        yearsOfExperience: 3,
+        createdAt: '2026-12-15T10:00:00Z',
+        updatedAt: '2026-12-15T10:00:00Z',
+      },
+      dm_vac: {
+        positionUsername: 'dm_vac',
+        level: 'DM',
+        employeeName: 'Karim Hassan',
+        hiringDate: '2026-12-16',
+        salaryEgp: 35000,
+        yearsOfExperience: 8,
+        createdAt: '2026-12-16T10:00:00Z',
+        updatedAt: '2026-12-16T10:00:00Z',
+      },
+    };
+
+    const after = computeDashboardMetrics(dataset, [], hires);
+    expect(after.levelUtilization.find((l) => l.level === 'Rep')).toMatchObject({
+      active: 1,
+      vacant: 0,
+      status: 'green',
+    });
+    expect(after.levelUtilization.find((l) => l.level === 'DM')).toMatchObject({
+      active: 1,
+      vacant: 0,
+      status: 'green',
+    });
+    expect(after.nodeMetricsById['rep_vac']?.isNewHire).toBe(true);
+    expect(after.nodeMetricsById['rep_vac']?.displayName).toBe('Mona Ali');
+
+    // Removing hires restores vacant state
+    const reverted = computeDashboardMetrics(dataset, [], {});
+    expect(reverted.levelUtilization.find((l) => l.level === 'Rep')?.vacant).toBe(1);
+    expect(reverted.levelUtilization.find((l) => l.level === 'DM')?.vacant).toBe(1);
+  });
+
+  it('detects filled_in_file and missing_from_file hire conflicts', () => {
+    const ff = makeFF([
+      makeAllocRow({ emp1Username: 'rep_filled', emp1Name: 'CRM Filled Name' }),
+      makeAllocRow({
+        brickId: 'B2',
+        emp1Username: 'rep_still_vac',
+        emp1Name: 'Vacant_Rep',
+      }),
+    ]);
+    const dataset = buildOrgDataset(ff, null);
+
+    const baseHire = {
+      level: 'Rep' as const,
+      employeeName: 'New Hire',
+      hiringDate: '2026-12-01',
+      salaryEgp: 15000,
+      yearsOfExperience: 2,
+      createdAt: '2026-12-01T00:00:00Z',
+      updatedAt: '2026-12-01T00:00:00Z',
+    };
+
+    const conflicts = detectHireConflicts(dataset, [
+      { ...baseHire, positionUsername: 'rep_filled' },
+      { ...baseHire, positionUsername: 'rep_gone' },
+      { ...baseHire, positionUsername: 'rep_still_vac' },
+    ]);
+
+    expect(conflicts).toHaveLength(2);
+    expect(conflicts.find((c) => c.positionUsername === 'rep_filled')).toMatchObject({
+      kind: 'filled_in_file',
+      fileEmployeeName: 'CRM Filled Name',
+      fileLevel: 'Rep',
+    });
+    expect(conflicts.find((c) => c.positionUsername === 'rep_gone')).toMatchObject({
+      kind: 'missing_from_file',
+    });
+  });
+
+  it('validates HireRecordSchema edge cases', () => {
+    const valid = HireRecordSchema.safeParse({
+      positionUsername: 'rep_1',
+      level: 'Rep',
+      employeeName: 'Nadia Saleh',
+      hiringDate: '2026-12-20',
+      salaryEgp: 12000,
+      yearsOfExperience: 0,
+      createdAt: '2026-12-20T00:00:00Z',
+      updatedAt: '2026-12-20T00:00:00Z',
+    });
+    expect(valid.success).toBe(true);
+
+    expect(
+      HireRecordSchema.safeParse({
+        positionUsername: 'rep_1',
+        level: 'Rep',
+        employeeName: '   ',
+        hiringDate: '2026-12-20',
+        salaryEgp: 12000,
+        yearsOfExperience: 2,
+        createdAt: '2026-12-20T00:00:00Z',
+        updatedAt: '2026-12-20T00:00:00Z',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      HireRecordSchema.safeParse({
+        positionUsername: 'rep_1',
+        level: 'Rep',
+        employeeName: 'Nadia Saleh',
+        hiringDate: '2026-12-20',
+        salaryEgp: 0,
+        yearsOfExperience: 2,
+        createdAt: '2026-12-20T00:00:00Z',
+        updatedAt: '2026-12-20T00:00:00Z',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      HireRecordSchema.safeParse({
+        positionUsername: 'rep_1',
+        level: 'Rep',
+        employeeName: 'Nadia Saleh',
+        hiringDate: '2026-12-20',
+        salaryEgp: 10000,
+        yearsOfExperience: 51,
+        createdAt: '2026-12-20T00:00:00Z',
+        updatedAt: '2026-12-20T00:00:00Z',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      HireRecordSchema.safeParse({
+        positionUsername: 'rep_1',
+        level: 'Rep',
+        employeeName: 'Nadia Saleh',
+        hiringDate: '2026-12-20',
+        salaryEgp: 10000,
+        yearsOfExperience: -1,
+        createdAt: '2026-12-20T00:00:00Z',
+        updatedAt: '2026-12-20T00:00:00Z',
+      }).success,
+    ).toBe(false);
+  });
+});
