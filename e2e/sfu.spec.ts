@@ -454,3 +454,120 @@ test('primary header stays single-row with Upload dropdown at 1440px and 1100px'
   ).toBeVisible();
   await page.getByRole('button', { name: 'Close data quality drawer' }).click();
 });
+
+test('sticky upper-left controls, growing canvas scrollbar, pinned minimap, and PNG snapshot', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 620 });
+  await page.goto('/');
+  await page.getByTestId('empty-structure-input').setInputFiles(ffPath);
+  await expect(page.getByText('Utilization (Active %) by Level')).toBeVisible();
+
+  const toolbar = page.getByTestId('org-tree-toolbar');
+  const canvas = page.getByTestId('org-tree-canvas');
+  const controls = page.locator('.react-flow__controls');
+  const minimap = page.locator('.react-flow__minimap');
+  const expandAllBtn = page.getByRole('button', { name: 'Expand all' });
+  const fullscreenBtn = page.getByRole('button', { name: 'Fullscreen' });
+  const snapshotBtn = page.getByRole('button', { name: 'Snapshot' });
+
+  // Upper-left Controls sit near the top-left of the canvas (right below toolbar)
+  const toolbarBoxInitial = await toolbar.boundingBox();
+  const controlsBoxInitial = await controls.boundingBox();
+  expect(toolbarBoxInitial).not.toBeNull();
+  expect(controlsBoxInitial).not.toBeNull();
+  expect(controlsBoxInitial!.x).toBeLessThan(80);
+  expect(controlsBoxInitial!.y).toBeGreaterThanOrEqual(
+    toolbarBoxInitial!.y + toolbarBoxInitial!.height - 1,
+  );
+  expect(controlsBoxInitial!.y).toBeLessThan(310);
+
+  // Measure collapsed canvas height, then expand all levels
+  const collapsedCanvasBox = await canvas.boundingBox();
+  expect(collapsedCanvasBox).not.toBeNull();
+
+  await expandAllBtn.click();
+  await page.waitForTimeout(350);
+
+  const expandedCanvasBox = await canvas.boundingBox();
+  expect(expandedCanvasBox).not.toBeNull();
+  expect(expandedCanvasBox!.height).toBeGreaterThan(
+    collapsedCanvasBox!.height + 200,
+  );
+
+  // Scroll the main window down and verify toolbar, Controls, and MiniMap stay pinned
+  const maxWindowScroll = await page.evaluate(
+    () => document.documentElement.scrollHeight - window.innerHeight,
+  );
+  expect(maxWindowScroll).toBeGreaterThan(200);
+
+  await page.evaluate((y) => window.scrollTo(0, y), Math.min(350, maxWindowScroll));
+  await page.waitForTimeout(100);
+
+  const toolbarBoxScrolled = await toolbar.boundingBox();
+  const controlsBoxScrolled = await controls.boundingBox();
+  const minimapBoxScrolled = await minimap.boundingBox();
+  expect(toolbarBoxScrolled!.y).toBeGreaterThanOrEqual(-1);
+  expect(toolbarBoxScrolled!.y).toBeLessThanOrEqual(2);
+  expect(controlsBoxScrolled!.y).toBeGreaterThanOrEqual(
+    toolbarBoxScrolled!.y + toolbarBoxScrolled!.height - 1,
+  );
+  expect(controlsBoxScrolled!.y).toBeLessThanOrEqual(
+    toolbarBoxScrolled!.y + toolbarBoxScrolled!.height + 24,
+  );
+  expect(minimapBoxScrolled!.y + minimapBoxScrolled!.height).toBeLessThanOrEqual(
+    622,
+  );
+  expect(minimapBoxScrolled!.y + minimapBoxScrolled!.height).toBeGreaterThanOrEqual(
+    580,
+  );
+
+  // Click Snapshot and verify a valid timestamped PNG download is produced
+  const downloadPromise = page.waitForEvent('download');
+  await snapshotBtn.click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(
+    /^sfu-org-snapshot-\d{4}-\d{2}-\d{2}-\d{6}\.png$/,
+  );
+  const downloadedPath = await download.path();
+  expect(downloadedPath).not.toBeNull();
+  const bytes = fs.readFileSync(downloadedPath!);
+  expect(bytes.length).toBeGreaterThan(1000);
+  // PNG magic header: 0x89 0x50 0x4E 0x47
+  expect(bytes[0]).toBe(0x89);
+  expect(bytes[1]).toBe(0x50);
+  expect(bytes[2]).toBe(0x4e);
+  expect(bytes[3]).toBe(0x47);
+
+  // Fullscreen mode should also scroll vertically with pinned Controls, Exit fullscreen, and MiniMap
+  await fullscreenBtn.click();
+  const fullscreenRoot = page.locator('[data-org-fullscreen="true"]');
+  const exitFullscreenBtn = page.getByRole('button', {
+    name: 'Exit fullscreen',
+  });
+  await expect(fullscreenRoot).toBeVisible();
+
+  const maxFsScroll = await fullscreenRoot.evaluate(
+    (el) => el.scrollHeight - el.clientHeight,
+  );
+  expect(maxFsScroll).toBeGreaterThan(200);
+
+  await fullscreenRoot.evaluate(
+    (el, y) => el.scrollTo(0, y),
+    Math.min(350, maxFsScroll),
+  );
+  await page.waitForTimeout(100);
+
+  const fsControlsBox = await controls.boundingBox();
+  const fsExitBox = await exitFullscreenBtn.boundingBox();
+  const fsMinimapBox = await minimap.boundingBox();
+  expect(fsControlsBox!.y).toBeGreaterThanOrEqual(0);
+  expect(fsControlsBox!.y).toBeLessThanOrEqual(24);
+  expect(fsExitBox!.y).toBeGreaterThanOrEqual(0);
+  expect(fsExitBox!.y).toBeLessThanOrEqual(24);
+  expect(fsMinimapBox!.y + fsMinimapBox!.height).toBeLessThanOrEqual(622);
+  expect(fsMinimapBox!.y + fsMinimapBox!.height).toBeGreaterThanOrEqual(580);
+
+  await exitFullscreenBtn.click();
+  await expect(fullscreenRoot).toHaveCount(0);
+});
