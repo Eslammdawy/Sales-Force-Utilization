@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { collectNodeBricks } from '../domain/bricksHelper.ts';
+import { isVacantName } from '../domain/buildOrgAndJoin.ts';
 import { formatMonthLabel } from '../domain/monthArchive.ts';
 import { getAncestorIds } from '../domain/treeLayout.ts';
 import { useDialogA11y } from '../hooks/useDialogA11y.ts';
@@ -233,6 +234,11 @@ export function PositionDetailModal() {
                     Active
                   </span>
                 )}
+                {node.source === 'sales' && (
+                  <span className="inline-flex items-center rounded-full border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/60 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
+                    From Sales
+                  </span>
+                )}
                 {nodeMetric.lines.map((line) => (
                   <span
                     key={line}
@@ -258,6 +264,9 @@ export function PositionDetailModal() {
 
               <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400 font-mono">
                 <span>{node.username}</span>
+                {node.position && node.position !== node.username && (
+                  <span>· Pos: {node.position}</span>
+                )}
                 {node.emp1Code && <span>· Code: {node.emp1Code}</span>}
                 {node.positionId && <span>· PosID: {node.positionId}</span>}
                 {node.hiringDate && (
@@ -718,6 +727,14 @@ export function PositionDetailModal() {
                     <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 p-4 text-xs text-slate-600 dark:text-slate-300">
                       Vacant {node.level} position. Hiring is disabled for view-only access keys.
                     </div>
+                  ) : node.source === 'sales' ? (
+                    <div className="rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50/70 dark:bg-sky-950/40 p-4 text-xs text-sky-900 dark:text-sky-200">
+                      Position added from Sales (not in FFAllocation yet). Add this position to FFAllocation in Google Sheets to record a hire.
+                    </div>
+                  ) : isLive && node.ffDisplayName && !isVacantName(node.ffDisplayName) ? (
+                    <div className="rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50/80 dark:bg-amber-950/50 p-4 text-xs text-amber-900 dark:text-amber-200">
+                      FFAllocation still lists <strong>{node.ffDisplayName}</strong> while Sales marks this position Vacant. Update FFAllocation to Vacant before recording a new hire.
+                    </div>
                   ) : isLive && !isWritableLevel ? (
                     <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 p-4 text-xs text-slate-600 dark:text-slate-300">
                       Read-only in Google Sheets — only <strong>Rep</strong> and <strong>DM</strong> positions can be hired here.
@@ -756,13 +773,13 @@ export function PositionDetailModal() {
                         level={node.level}
                         positionUsername={node.id}
                         isLiveMode={isLive}
-                        currentSheetName={node.displayName}
+                        currentSheetName={node.ffDisplayName ?? node.displayName}
                         onSubmit={async (values) => {
                           if (isLive && (node.level === 'Rep' || node.level === 'DM')) {
                             await saveLiveHire({
                               positionUsername: node.id,
                               level: node.level,
-                              expectedCurrentName: node.displayName,
+                              expectedCurrentName: node.ffDisplayName ?? node.displayName,
                               newName: values.sheetName ?? values.employeeName,
                               hiringDate: values.hiringDate,
                               salary: values.salaryEgp,

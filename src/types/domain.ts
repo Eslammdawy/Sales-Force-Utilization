@@ -2,10 +2,16 @@ export type OrgLevel = 'BUM' | 'LM' | 'AM' | 'DM' | 'Rep';
 
 export type GaugeStatus = 'red' | 'amber' | 'green';
 
-export type SalesMatchRule = 'emp1Code' | 'emp1Username' | 'emp1Name';
+export type SalesMatchRule =
+  | 'position'
+  | 'salesAdded'
+  | 'emp1Code'
+  | 'emp1Username'
+  | 'emp1Name';
 
 export interface AllocationRow {
   positionId: string;
+  position?: string;
   brickId: string;
   brick: string;
   line: string;
@@ -30,6 +36,9 @@ export interface SalesRow {
   l2Name: string;
   l3Name: string;
   l4Name: string;
+  l5Name?: string;
+  l1PosName?: string;
+  l2PosName?: string;
   employeeCode: string;
   lineName: string;
   brandName: string;
@@ -52,6 +61,10 @@ export interface OrgPositionNode {
   username: string; // original trimmed username
   level: OrgLevel;
   displayName: string; // original trimmed name from file
+  ffDisplayName?: string;
+  salesDisplayName?: string;
+  source?: 'allocation' | 'sales';
+  position?: string;
   isFileVacant: boolean;
   parentId: string | null;
   childIds: string[];
@@ -151,6 +164,8 @@ export interface RepNoSalesEntry {
 }
 
 export interface MatchCounts {
+  position: number;
+  salesAdded: number;
   emp1Code: number;
   emp1Username: number;
   emp1Name: number;
@@ -192,6 +207,7 @@ export interface ParseFFResult {
   rawRowCount: number;
   droppedEmptyEmp5Count: number;
   droppedExcludedBumCounts: Record<string, number>;
+  dmUsernameByPosition?: Record<string, string>;
 }
 
 export interface ParseSalesResult {

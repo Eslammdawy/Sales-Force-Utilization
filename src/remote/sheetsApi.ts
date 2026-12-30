@@ -71,6 +71,7 @@ export interface RemoteHireRow {
   status: 'active' | 'removed' | 'closed';
   createdAt: string;
   updatedAt: string;
+  structureMonth?: string;
   // Owner only
   salaryEGP?: number;
   previousName?: string | number | '';

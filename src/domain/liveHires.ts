@@ -1,8 +1,13 @@
-import { VACANT_PATTERN } from '../config/sfuConfig.ts';
+import { EXCLUDED_LINES, IGNORED_EMPLOYEE_NAME_PATTERN, VACANT_PATTERN } from '../config/sfuConfig.ts';
 import { isVacantName, normalizeKey } from './buildOrgAndJoin.ts';
 import type { DmOwnEntry } from '../remote/snapshotCodec.ts';
 import type { RemoteHireRow } from '../remote/sheetsApi.ts';
-import type { HireRecord, ParsedDataset, ParseFFResult } from '../types/domain.ts';
+import type {
+  HireRecord,
+  ParsedDataset,
+  ParseFFResult,
+  ParseSalesResult,
+} from '../types/domain.ts';
 
 export type LiveHireConflictKind =
   | 'vacant_again'
@@ -56,11 +61,113 @@ export function prefillHireName(currentSheetName: string, personName: string): s
   return cleanPerson;
 }
 
+const VALID_MONTH_RE = /^\d{6}$/;
+
+function isValidMonth(value: string | null | undefined): value is string {
+  return Boolean(value && VALID_MONTH_RE.test(value.trim()));
+}
+
+/**
+ * Determines whether an active hire from the Hires tab still applies to the
+ * current synced data month. When a new month's CRM/Sales data arrives, stale
+ * hires from earlier months are ignored so the updated CRM/Sales data wins.
+ */
+export function isLiveHireActiveForCurrentMonth(
+  hire: RemoteHireRow,
+  ffMonth: string | null,
+  salesMonth: string | null,
+  ffDisplayName?: string,
+): boolean {
+  if (hire.status !== 'active') return false;
+
+  const validFf = isValidMonth(ffMonth) ? ffMonth.trim() : null;
+  const validSales = isValidMonth(salesMonth) ? salesMonth.trim() : null;
+  let latestDataMonth: string | null = null;
+  if (validFf && validSales) {
+    latestDataMonth = validFf >= validSales ? validFf : validSales;
+  } else {
+    latestDataMonth = validFf ?? validSales;
+  }
+
+  const hireMonth = isValidMonth(hire.structureMonth)
+    ? hire.structureMonth.trim()
+    : null;
+
+  if (hireMonth) {
+    if (latestDataMonth && latestDataMonth > hireMonth) {
+      return false;
+    }
+    return true;
+  }
+
+  // Legacy hire row without structureMonth
+  if (validFf && validSales && validSales > validFf) {
+    return false;
+  }
+  if (
+    ffDisplayName !== undefined &&
+    looseName(ffDisplayName) !== looseName(hire.sheetName)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+const EXCLUDED_LINE_SET = new Set<string>(EXCLUDED_LINES);
+
+/**
+ * Computes Rep usernames whose active current-month hire must be protected from
+ * being overwritten by Sales.L1Name (e.g. Sales still saying Vacant this month).
+ */
+export function computeProtectedHireUsernames(
+  ffResult: ParseFFResult | null,
+  salesResult: ParseSalesResult | null,
+  remoteHires: RemoteHireRow[],
+): Set<string> {
+  const protectedSet = new Set<string>();
+  if (!ffResult || remoteHires.length === 0) return protectedSet;
+
+  const repFfNameByUser = new Map<string, string>();
+  for (const row of ffResult.rows) {
+    if (EXCLUDED_LINE_SET.has(normalizeKey(row.line))) continue;
+    if (
+      IGNORED_EMPLOYEE_NAME_PATTERN.test(row.emp1Name) ||
+      IGNORED_EMPLOYEE_NAME_PATTERN.test(row.emp2Name) ||
+      IGNORED_EMPLOYEE_NAME_PATTERN.test(row.emp3Name) ||
+      IGNORED_EMPLOYEE_NAME_PATTERN.test(row.emp4Name) ||
+      IGNORED_EMPLOYEE_NAME_PATTERN.test(row.emp5Name) ||
+      (row.position && IGNORED_EMPLOYEE_NAME_PATTERN.test(row.position))
+    ) {
+      continue;
+    }
+    const key = normalizeKey(row.emp1Username);
+    if (key && !repFfNameByUser.has(key)) {
+      repFfNameByUser.set(key, row.emp1Name.trim());
+    }
+  }
+
+  const ffMonth = ffResult.allocationMonth;
+  const salesMonth = salesResult?.salesMonth ?? null;
+
+  for (const hire of remoteHires) {
+    if (hire.status !== 'active' || hire.level !== 'Rep') continue;
+    const key = normalizeKey(hire.positionUsername);
+    if (!key) continue;
+    const ffName = repFfNameByUser.get(key);
+    if (isLiveHireActiveForCurrentMonth(hire, ffMonth, salesMonth, ffName)) {
+      protectedSet.add(key);
+    }
+  }
+
+  return protectedSet;
+}
+
 /**
  * Replaces the old filled_in_file rule in live mode.
  * The sheet is the source of truth:
- *  - In sync: sheet's current name equals Hires.sheetName (ignoring case/extra spaces),
- *    and for DMs, own rows (if any) agree with Hires.sheetName.
+ *  - Stale hires from earlier months are ignored (neither in-sync nor conflict).
+ *  - In sync: sheet's current FFAllocation name equals Hires.sheetName (ignoring
+ *    case/extra spaces), and for DMs, own rows (if any) agree with Hires.sheetName.
  *  - Conflict: vacant_again, different_name, missing, or dm_mismatch.
  */
 export function detectLiveHireConflicts(
@@ -73,11 +180,18 @@ export function detectLiveHireConflicts(
 } {
   const conflicts: LiveHireConflict[] = [];
   const inSyncByUsername: Record<string, HireRecord> = {};
+  const ffMonth = dataset.dataQuality.allocationMonth;
+  const salesMonth = dataset.dataQuality.salesMonth;
 
   for (const hire of remoteHires) {
     if (hire.status !== 'active') continue;
     const key = normalizeKey(hire.positionUsername);
     const node = dataset.positionsById[key];
+    const actualName = node ? (node.ffDisplayName ?? node.displayName) : undefined;
+
+    if (!isLiveHireActiveForCurrentMonth(hire, ffMonth, salesMonth, actualName)) {
+      continue;
+    }
 
     if (!node) {
       conflicts.push({ hire, kind: 'missing' });
@@ -85,13 +199,13 @@ export function detectLiveHireConflicts(
     }
 
     const expected = looseName(hire.sheetName);
-    const actual = looseName(node.displayName);
+    const actual = looseName(actualName ?? '');
 
-    if (isVacantName(node.displayName)) {
+    if (isVacantName(actualName ?? '')) {
       conflicts.push({
         hire,
         kind: 'vacant_again',
-        sheetNameNow: node.displayName,
+        sheetNameNow: actualName,
       });
       continue;
     }
@@ -100,7 +214,7 @@ export function detectLiveHireConflicts(
       conflicts.push({
         hire,
         kind: 'different_name',
-        sheetNameNow: node.displayName,
+        sheetNameNow: actualName,
       });
       continue;
     }
@@ -113,7 +227,7 @@ export function detectLiveHireConflicts(
           conflicts.push({
             hire,
             kind: 'dm_mismatch',
-            sheetNameNow: node.displayName,
+            sheetNameNow: actualName,
             dmOwnNames: own.names,
           });
           continue;

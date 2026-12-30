@@ -493,9 +493,11 @@ function buildUnmatchedRawSheetRows(
   const rows: Array<Array<unknown>> = [
     [
       'L1Name',
+      'L1PosName',
       'L2Name',
       'L3Name',
       'L4Name',
+      'L5Name',
       'EmployeeCode',
       'LineName',
       'BrandName',
@@ -509,9 +511,11 @@ function buildUnmatchedRawSheetRows(
   for (const r of report.unmatchedSalesRows) {
     rows.push([
       r.l1Name,
+      r.l1PosName ?? '',
       r.l2Name,
       r.l3Name,
       r.l4Name,
+      r.l5Name ?? '',
       r.employeeCode,
       r.lineName,
       r.brandName,
@@ -565,6 +569,8 @@ export function buildFullDataQualityWorkbook(
     ['Kept Allocation Rows', report.keptAllocationRowCount],
     ['Zero-Share Allocation Rows', report.zeroShareRowsCount],
     ['Total Sales Rows', report.totalSalesRowCount],
+    ['Matched by Position (L1PosName)', report.matchCounts.position],
+    ['Added to Org Tree from Sales', report.matchCounts.salesAdded],
     ['Matched by Emp1Code', report.matchCounts.emp1Code],
     ['Matched by Emp1Username', report.matchCounts.emp1Username],
     ['Matched by Unique Non-Vacant Emp1Name', report.matchCounts.emp1Name],

@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { buildOrgDataset } from '../../src/domain/buildOrgAndJoin.ts';
 import {
+  computeProtectedHireUsernames,
   detectLiveHireConflicts,
+  isLiveHireActiveForCurrentMonth,
   patchLiveSnapshotForHire,
   patchLiveSnapshotForRemove,
   prefillHireName,
   validateClientSheetName,
 } from '../../src/domain/liveHires.ts';
 import type { RemoteHireRow } from '../../src/remote/sheetsApi.ts';
-import type { ParseFFResult } from '../../src/types/domain.ts';
+import type { ParseFFResult, ParseSalesResult } from '../../src/types/domain.ts';
 
 function makeDataset() {
   const ff: ParseFFResult = {
@@ -78,12 +80,12 @@ describe('liveHires domain logic', () => {
       dm_sync: { names: ['DM_Own_Mismatch_L1'], hiringDates: ['20261001'] },
     };
     const hires: RemoteHireRow[] = [
-      makeHire({ hireId: 'h_ok', positionUsername: 'rep_sync', sheetName: '  cairo_sara   ali_c1 ' }),
-      makeHire({ hireId: 'h_vac', positionUsername: 'rep_vac', sheetName: 'Alex_Old Hire_C2' }),
-      makeHire({ hireId: 'h_diff', positionUsername: 'rep_diff', sheetName: 'Giza_Expected_C3' }),
-      makeHire({ hireId: 'h_miss', positionUsername: 'rep_gone', sheetName: 'Gone' }),
-      makeHire({ hireId: 'h_dm', positionUsername: 'dm_sync', level: 'DM', sheetName: 'DM_Omar_L1' }),
-      makeHire({ hireId: 'h_closed', positionUsername: 'rep_vac', status: 'closed' }),
+      makeHire({ hireId: 'h_ok', positionUsername: 'rep_sync', sheetName: '  cairo_sara   ali_c1 ', structureMonth: '202611' }),
+      makeHire({ hireId: 'h_vac', positionUsername: 'rep_vac', sheetName: 'Alex_Old Hire_C2', structureMonth: '202611' }),
+      makeHire({ hireId: 'h_diff', positionUsername: 'rep_diff', sheetName: 'Giza_Expected_C3', structureMonth: '202611' }),
+      makeHire({ hireId: 'h_miss', positionUsername: 'rep_gone', sheetName: 'Gone', structureMonth: '202611' }),
+      makeHire({ hireId: 'h_dm', positionUsername: 'dm_sync', level: 'DM', sheetName: 'DM_Omar_L1', structureMonth: '202611' }),
+      makeHire({ hireId: 'h_closed', positionUsername: 'rep_vac', status: 'closed', structureMonth: '202611' }),
     ];
 
     const res = detectLiveHireConflicts(dataset, dmOwn, hires);
@@ -209,5 +211,72 @@ describe('liveHires domain logic', () => {
       names: ['DM_Own_Vacant_L1'],
       hiringDates: ['20230501'],
     });
+  });
+
+  it('respects month-aware hire precedence for structureMonth and legacy hires', () => {
+    const hire202611 = makeHire({
+      hireId: 'h_nov',
+      positionUsername: 'rep_sync',
+      sheetName: 'Cairo_Sara Ali_C1',
+      structureMonth: '202611',
+    });
+    const legacyHire = makeHire({
+      hireId: 'h_legacy',
+      positionUsername: 'rep_sync',
+      sheetName: 'Cairo_Sara Ali_C1',
+    });
+
+    // Same month: active & protected
+    expect(isLiveHireActiveForCurrentMonth(hire202611, '202611', '202611', 'Cairo_Sara Ali_C1')).toBe(true);
+    // Month rolled forward (FF or Sales newer): ignored
+    expect(isLiveHireActiveForCurrentMonth(hire202611, '202612', '202611', 'Cairo_Sara Ali_C1')).toBe(false);
+    expect(isLiveHireActiveForCurrentMonth(hire202611, '202611', '202612', 'Cairo_Sara Ali_C1')).toBe(false);
+
+    // Legacy hire without structureMonth
+    expect(isLiveHireActiveForCurrentMonth(legacyHire, '202611', '202611', 'Cairo_Sara Ali_C1')).toBe(true);
+    expect(isLiveHireActiveForCurrentMonth(legacyHire, '202611', '202612', 'Cairo_Sara Ali_C1')).toBe(false);
+    expect(isLiveHireActiveForCurrentMonth(legacyHire, '202611', '202611', 'Cairo_New Name_C1')).toBe(false);
+
+    // Same-month Sales saying Vacant does NOT overwrite or conflict with active hire
+    const ffNov: ParseFFResult = {
+      allocationMonth: '202611',
+      rawRowCount: 1,
+      droppedEmptyEmp5Count: 0,
+      droppedExcludedBumCounts: {},
+      rows: [
+        {
+          positionId: 'P1', position: 'POS_1', brickId: 'B1', brick: 'B1', line: 'L1', share: 1, date: '202611', hiringDate: '20261101',
+          emp1Code: 'E1', emp1Name: 'Cairo_Sara Ali_C1', emp1Username: 'rep_sync',
+          emp2Name: 'DM_Omar_L1', emp2Username: 'dm_sync',
+          emp3Name: 'AM', emp3Username: 'am_1', emp4Name: 'LM', emp4Username: 'lm_1', emp5Name: 'BUM', emp5Username: 'bum_1',
+        },
+      ],
+    };
+    const salesNov: ParseSalesResult = {
+      salesMonth: '202611',
+      rawRowCount: 1,
+      rows: [
+        {
+          l1Name: 'Cairo_Vacant_C1', l1PosName: 'POS_1', l2Name: 'DM_Omar_L1', l3Name: 'AM', l4Name: 'LM', l5Name: 'BUM',
+          employeeCode: '', lineName: '', brandName: 'B', itemName: 'I', targetValue: 100, salesValue: 50, lastYearValue: 0, date: '202611',
+        },
+      ],
+    };
+    const protectedSameMonth = computeProtectedHireUsernames(ffNov, salesNov, [hire202611]);
+    expect(protectedSameMonth.has('rep_sync')).toBe(true);
+    const dsSameMonth = buildOrgDataset(ffNov, salesNov, { protectedHireUsernames: protectedSameMonth });
+    expect(dsSameMonth.positionsById['rep_sync']?.displayName).toBe('Cairo_Sara Ali_C1');
+    expect(detectLiveHireConflicts(dsSameMonth, {}, [hire202611]).conflicts).toHaveLength(0);
+
+    // Next-month Sales (202612) ignores old 202611 hire with 0 conflicts and enforces Sales name/vacancy
+    const salesDec: ParseSalesResult = { ...salesNov, salesMonth: '202612' };
+    const protectedNextMonth = computeProtectedHireUsernames(ffNov, salesDec, [hire202611]);
+    expect(protectedNextMonth.has('rep_sync')).toBe(false);
+    const dsNextMonth = buildOrgDataset(ffNov, salesDec, { protectedHireUsernames: protectedNextMonth });
+    expect(dsNextMonth.positionsById['rep_sync']?.displayName).toBe('Cairo_Vacant_C1');
+    expect(dsNextMonth.positionsById['rep_sync']?.isFileVacant).toBe(true);
+    const conflictNextMonth = detectLiveHireConflicts(dsNextMonth, {}, [hire202611]);
+    expect(conflictNextMonth.conflicts).toHaveLength(0);
+    expect(Object.keys(conflictNextMonth.inSyncByUsername)).toHaveLength(0);
   });
 });

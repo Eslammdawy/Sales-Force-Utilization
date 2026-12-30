@@ -121,6 +121,8 @@ describe('Sales join rules and safety guards', () => {
 
     const dataset = buildOrgDataset(ff, sales);
     expect(dataset.dataQuality.matchCounts).toEqual({
+      position: 0,
+      salesAdded: 0,
       emp1Code: 1,
       emp1Username: 1,
       emp1Name: 1,
@@ -202,6 +204,8 @@ describe('Sales join rules and safety guards', () => {
     expect(dataset.dataQuality.keptAllocationRowCount).toBe(1);
     expect(dataset.dataQuality.totalSalesRowCount).toBe(3);
     expect(dataset.dataQuality.matchCounts).toEqual({
+      position: 0,
+      salesAdded: 0,
       emp1Code: 1,
       emp1Username: 0,
       emp1Name: 0,
@@ -212,6 +216,224 @@ describe('Sales join rules and safety guards', () => {
       'Target Only Rep',
     ]);
     expect(dataset.dataQuality.salesOnlyLines).toEqual([]);
+  });
+
+  it('excludes dummy rows globally, matches by Position/L1PosName, overrides L1Name unless hire-protected, and adds Sales-only positions to the org tree', () => {
+    const ff: ParseFFResult = {
+      ...makeFF([
+        makeAllocRow({
+          position: 'POS_MR_1',
+          emp1Code: 'C1',
+          emp1Username: 'rep_1',
+          emp1Name: 'Old Territory Name',
+          emp2Name: 'DM One',
+          emp2Username: 'dm_1',
+          emp3Name: 'AM One',
+          emp3Username: 'am_1',
+          emp4Name: 'LM One',
+          emp4Username: 'lm_1',
+          emp5Name: 'BUM One',
+          emp5Username: 'bum_1',
+          line: 'Line A',
+        }),
+        makeAllocRow({
+          positionId: 'P2',
+          position: 'POS_MR_2',
+          brickId: 'B2',
+          emp1Code: 'C2',
+          emp1Username: 'rep_2',
+          emp1Name: 'Cairo_Active Hire_A',
+          emp2Name: 'DM One',
+          emp2Username: 'dm_1',
+          emp3Name: 'AM One',
+          emp3Username: 'am_1',
+          emp4Name: 'LM One',
+          emp4Username: 'lm_1',
+          emp5Name: 'BUM One',
+          emp5Username: 'bum_1',
+          line: 'Line A',
+        }),
+        makeAllocRow({
+          positionId: 'P3',
+          position: 'POS_MR_3',
+          brickId: 'B3',
+          emp1Code: 'C3',
+          emp1Username: 'rep_3',
+          emp1Name: 'Active In FF',
+          emp2Name: 'DM One',
+          emp2Username: 'dm_1',
+          emp3Name: 'AM One',
+          emp3Username: 'am_1',
+          emp4Name: 'LM One',
+          emp4Username: 'lm_1',
+          emp5Name: 'BUM One',
+          emp5Username: 'bum_1',
+          line: 'Line A',
+        }),
+        // Dummy rows in FFAllocation (name and position) -> dropped
+        makeAllocRow({
+          positionId: 'P4',
+          position: 'POS_MR_DUMMY',
+          brickId: 'B4',
+          emp1Code: 'CD',
+          emp1Username: 'rep_dum',
+          emp1Name: 'Regular Name',
+          line: 'Line A',
+        }),
+        makeAllocRow({
+          positionId: 'P5',
+          position: 'POS_MR_5',
+          brickId: 'B5',
+          emp1Code: 'C5',
+          emp1Username: 'rep_dum_lm',
+          emp1Name: 'Rep Under Dummy',
+          emp4Name: 'LM_Dummy',
+          line: 'Line A',
+        }),
+      ]),
+      dmUsernameByPosition: { pos_dm_1: 'dm_1' },
+    };
+
+    const sales = makeSales([
+      // Matched by Position with updated L1Name (sales-only row)
+      makeSalesRow({
+        l1Name: 'Updated Territory Name',
+        l1PosName: 'pos_mr_1',
+        l2PosName: 'POS_DM_1',
+        l2Name: 'DM One',
+        l3Name: 'AM One',
+        l4Name: 'LM One',
+        l5Name: 'BUM One',
+        employeeCode: '',
+        lineName: '',
+        targetValue: 0,
+        salesValue: 200,
+        lastYearValue: 0,
+      }),
+      // Matched by Position with Vacant in Sales, BUT protected by current-month hire
+      makeSalesRow({
+        l1Name: 'Cairo_Vacant_A',
+        l1PosName: 'POS_MR_2',
+        l2PosName: 'POS_DM_1',
+        l2Name: 'DM One',
+        l3Name: 'AM One',
+        l4Name: 'LM One',
+        l5Name: 'BUM One',
+        employeeCode: '',
+        lineName: '',
+        targetValue: 500,
+        salesValue: 0,
+        lastYearValue: 0,
+      }),
+      // Matched by Position with Vacant in Sales, NOT protected -> updates to Vacant
+      makeSalesRow({
+        l1Name: 'Giza_Vacant_A',
+        l1PosName: 'POS_MR_3',
+        l2PosName: 'POS_DM_1',
+        l2Name: 'DM One',
+        l3Name: 'AM One',
+        l4Name: 'LM One',
+        l5Name: 'BUM One',
+        employeeCode: '',
+        lineName: '',
+        targetValue: 100,
+        salesValue: 50,
+        lastYearValue: 0,
+      }),
+      // Sales-only L1PosName NOT in FFAllocation -> added under existing DM (matched via L2PosName)
+      makeSalesRow({
+        l1Name: 'New Sales Rep',
+        l1PosName: 'POS_MR_NEW',
+        l2PosName: 'POS_DM_1',
+        l2Name: 'DM One',
+        l3Name: 'AM One',
+        l4Name: 'LM One',
+        l5Name: 'BUM One',
+        employeeCode: '',
+        lineName: '',
+        targetValue: 300,
+        salesValue: 0,
+        lastYearValue: 0,
+      }),
+      // Sales-only row for same new position (sales-only, no target)
+      makeSalesRow({
+        l1Name: 'New Sales Rep',
+        l1PosName: 'POS_MR_NEW',
+        l2PosName: 'POS_DM_1',
+        l2Name: 'DM One',
+        l3Name: 'AM One',
+        l4Name: 'LM One',
+        l5Name: 'BUM One',
+        employeeCode: '',
+        lineName: '',
+        targetValue: 0,
+        salesValue: 400,
+        lastYearValue: 0,
+      }),
+      // Dummy row in Sales -> excluded globally
+      makeSalesRow({
+        l1Name: 'Rep_Dummy',
+        l1PosName: 'POS_MR_DUMMY',
+        l2Name: 'DM_Dummy',
+        l3Name: 'AM_Dummy',
+        l4Name: 'LM_Dummy',
+        l5Name: 'Dr.Dina',
+        employeeCode: '',
+        lineName: '',
+        targetValue: 999,
+        salesValue: 999,
+        lastYearValue: 0,
+      }),
+    ]);
+
+    const dataset = buildOrgDataset(ff, sales, {
+      protectedHireUsernames: new Set(['rep_2']),
+    });
+    const metrics = computeDashboardMetrics(dataset, [], {});
+
+    // Dummy nodes & rows excluded everywhere
+    expect(dataset.positionsById['rep_dum']).toBeUndefined();
+    expect(dataset.positionsById['rep_dum_lm']).toBeUndefined();
+    expect(dataset.dataQuality.unmatchedSalesRows).toHaveLength(0);
+    expect(dataset.dataQuality.matchCounts).toEqual({
+      position: 3,
+      salesAdded: 2,
+      emp1Code: 0,
+      emp1Username: 0,
+      emp1Name: 0,
+      unmatched: 0,
+    });
+    expect(dataset.dataQuality.allocationOnlyLines).toEqual([]);
+    expect(dataset.dataQuality.salesOnlyLines).toEqual([]);
+
+    // Sales L1Name override applied on rep_1 and rep_3, protected on rep_2
+    expect(dataset.positionsById['rep_1']?.displayName).toBe('Updated Territory Name');
+    expect(dataset.positionsById['rep_1']?.ffDisplayName).toBe('Old Territory Name');
+    expect(dataset.positionsById['rep_2']?.displayName).toBe('Cairo_Active Hire_A');
+    expect(dataset.positionsById['rep_2']?.isFileVacant).toBe(false);
+    expect(dataset.positionsById['rep_2']?.salesDisplayName).toBe('Cairo_Vacant_A');
+    expect(dataset.positionsById['rep_3']?.displayName).toBe('Giza_Vacant_A');
+    expect(dataset.positionsById['rep_3']?.isFileVacant).toBe(true);
+
+    // Sales-only position added under existing dm_1, inherits Line A, rolls up sales & target
+    const added = dataset.positionsById['pos_mr_new'];
+    expect(added).toBeDefined();
+    expect(added?.source).toBe('sales');
+    expect(added?.parentId).toBe('dm_1');
+    expect(added?.lines).toEqual(['Line A']);
+    expect(dataset.positionsById['dm_1']?.childIds).toContain('pos_mr_new');
+
+    expect(metrics.nodeMetricsById['pos_mr_new']?.targetValue).toBe(300);
+    expect(metrics.nodeMetricsById['pos_mr_new']?.salesValue).toBe(400);
+    expect(metrics.nodeMetricsById['dm_1']?.targetValue).toBe(900);
+    expect(metrics.nodeMetricsById['dm_1']?.salesValue).toBe(650);
+
+    // Utilization gauges count the Sales-only Rep normally (4 total: 3 active, 1 vacant)
+    expect(metrics.levelUtilization.find((l) => l.level === 'Rep')).toMatchObject({
+      total: 4,
+      active: 3,
+      vacant: 1,
+    });
   });
 });
 

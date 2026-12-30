@@ -156,6 +156,20 @@ function makeSampleDataset() {
         date: '202611',
       },
       {
+        l1Name: 'Orphan Rep 1',
+        l2Name: 'Orphan 2',
+        l3Name: 'Orphan 3',
+        l4Name: 'LM_Unmapped',
+        employeeCode: 'ORP1',
+        lineName: 'LineX',
+        brandName: 'BrandW',
+        itemName: 'ItemW',
+        targetValue: 50000,
+        salesValue: 40000,
+        lastYearValue: 30000,
+        date: '202611',
+      },
+      {
         l1Name: 'Legacy Rep 1',
         l2Name: 'Legacy 2',
         l3Name: 'Legacy 3',
@@ -282,7 +296,8 @@ describe('Phase 5 Excel export & import', () => {
     const l4Rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(
       unmatchedWb.Sheets['L4 Summary']!,
     );
-    expect(l4Rows.some((r) => r['Group (L4 / Fallback)'] === 'LM_Dummy')).toBe(true);
+    expect(l4Rows.some((r) => r['Group (L4 / Fallback)'] === 'LM_Dummy')).toBe(false);
+    expect(l4Rows.some((r) => r['Group (L4 / Fallback)'] === 'LM_Unmapped')).toBe(true);
     const totalRow = l4Rows.find((r) => r['Group (L4 / Fallback)'] === 'TOTAL')!;
     expect(totalRow['Row Count']).toBe(2);
     expect(totalRow['Sales Value']).toBe(55000);

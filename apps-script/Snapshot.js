@@ -78,6 +78,10 @@ function buildSnapshotData_(ss, version) {
     var def = SFU.FF_COLUMNS[i];
     var ci = ffHeaderIdx[def.header];
     if (ci === undefined) {
+      if (def.optional) {
+        ffColMap[def.key] = undefined;
+        continue;
+      }
       throw apiError('SERVER_ERROR', 'Missing column "' + def.header + '" in "' + SFU.FF_SHEET + '".');
     }
     ffColMap[def.key] = ci;
@@ -106,7 +110,9 @@ function buildSnapshotData_(ss, version) {
 
   var dmUsernames = Object.create(null);
   var ownRowsByUsername = Object.create(null);
+  var dmPosMap = Object.create(null);
 
+  var colPosition = ffColMap.position !== undefined ? ffColsRaw[ffColMap.position] : null;
   var colLine = ffColsRaw[ffColMap.line];
   var colEmp5Name = ffColsRaw[ffColMap.emp5Name];
   var colEmp4Name = ffColsRaw[ffColMap.emp4Name];
@@ -121,11 +127,15 @@ function buildSnapshotData_(ss, version) {
   for (var r = 0; r < ffNumRows; r++) {
     rawAllocationRowCount++;
 
+    var posVal = colPosition ? cellToString(colPosition[r], 'text', timeZone) : '';
     var emp5Name = cellToString(colEmp5Name[r], 'text', timeZone);
     if (!emp5Name) {
       droppedEmptyEmp5Count++;
       var ownUserNorm = normalizeKey(cellToString(colEmp1Username[r], 'text', timeZone));
       if (ownUserNorm) {
+        if (posVal) {
+          dmPosMap[normalizeKey(posVal)] = ownUserNorm;
+        }
         var entry = ownRowsByUsername[ownUserNorm];
         if (!entry) {
           entry = { names: [], hiringDates: [] };
@@ -157,7 +167,8 @@ function buildSnapshotData_(ss, version) {
       SFU.IGNORED_EMPLOYEE_NAME_RE.test(emp2NameVal) ||
       SFU.IGNORED_EMPLOYEE_NAME_RE.test(emp3NameVal) ||
       SFU.IGNORED_EMPLOYEE_NAME_RE.test(emp4NameVal) ||
-      SFU.IGNORED_EMPLOYEE_NAME_RE.test(emp5Name)
+      SFU.IGNORED_EMPLOYEE_NAME_RE.test(emp5Name) ||
+      (posVal && SFU.IGNORED_EMPLOYEE_NAME_RE.test(posVal))
     ) {
       continue;
     }
@@ -172,15 +183,31 @@ function buildSnapshotData_(ss, version) {
 
     for (var k = 0; k < SFU.FF_COLUMNS.length; k++) {
       var colDef = SFU.FF_COLUMNS[k];
-      var rawVal = ffColsRaw[ffColMap[colDef.key]][r];
+      var cIdx = ffColMap[colDef.key];
+      if (cIdx === undefined) {
+        ffOutCols[colDef.key].push(colDef.kind === 'number' ? 0 : 0);
+        continue;
+      }
+      var rawVal = ffColsRaw[cIdx][r];
       if (colDef.kind === 'number') {
         ffOutCols[colDef.key].push(cellToNumber(rawVal, timeZone));
       } else {
-        var strVal = colDef.key === 'emp5Name' ? emp5Name : cellToString(rawVal, colDef.kind, timeZone);
+        var strVal =
+          colDef.key === 'emp5Name'
+            ? emp5Name
+            : colDef.key === 'position'
+              ? posVal
+              : cellToString(rawVal, colDef.kind, timeZone);
         ffOutCols[colDef.key].push(enc.intern(strVal));
       }
     }
     keptRowCount++;
+  }
+
+  var plainDmPosMap = {};
+  var posKeys = Object.keys(dmPosMap);
+  for (var pi = 0; pi < posKeys.length; pi++) {
+    plainDmPosMap[posKeys[pi]] = dmPosMap[posKeys[pi]];
   }
 
   var dmOwn = {};
@@ -301,6 +328,7 @@ function buildSnapshotData_(ss, version) {
     },
     sales: salesPayload,
     dmOwn: dmOwn,
+    dmPosMap: plainDmPosMap,
   };
 
   var json = JSON.stringify(snapshotObj);

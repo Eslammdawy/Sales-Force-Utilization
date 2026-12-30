@@ -30,7 +30,8 @@ describe('snapshotCodec round-trip', () => {
     const sales = new FakeSheet('Raw Data', [
       ['L1Name', 'L2Name', 'L3Name', 'L4Name', 'EmployeeCode', 'LineName', 'BrandName', 'ItemName', 'TargetValue', 'SalesValue', 'LastYearValue', 'Date'],
       ['Alpha One', 'DM One', 'AM One', 'LM One', 'E001', 'LineA', 'BrandA', 'Item Alpha', 1000, 1250.5, 900, 202611],
-      ['Unmatched', 'DM X', 'AM X', 'LM_Dummy', 'E999', 'LineA', 'BrandB', 'Item Special', 200, -50, 100, 202611],
+      ['Unmatched', 'DM X', 'AM X', 'LM_Unmapped', 'E999', 'LineA', 'BrandB', 'Item Special', 200, -50, 100, 202611],
+      ['Dummy Rep', 'DM_Dummy', 'AM_Dummy', 'LM_Dummy', 'DUM1', 'LineA', 'BrandC', 'Item Dummy', 300, 400, 0, 202611],
     ]);
 
     const env = createGasEnv([ff, sales]);
@@ -47,12 +48,13 @@ describe('snapshotCodec round-trip', () => {
       names: ['DM Own Name'],
       hiringDates: ['20230101'],
     });
-    expect(decoded.salesResult?.rows).toHaveLength(2);
+    expect(decoded.salesResult?.rows).toHaveLength(3);
     expect(decoded.salesResult?.rows[1]?.itemName).toBe('Item Special');
 
     const dataset = buildOrgDataset(decoded.ffResult, decoded.salesResult);
     const metrics = computeDashboardMetrics(dataset, [], {}, { mode: 'sheet' });
     expect(dataset.dataQuality.unmatchedSalesRows).toHaveLength(1);
+    expect(dataset.dataQuality.unmatchedSalesRows[0]?.l4Name).toBe('LM_Unmapped');
     expect(dataset.dataQuality.negativeSalesRowCount).toBe(1);
     expect(metrics.levelUtilization.find((l) => l.level === 'Rep')?.vacant).toBe(1);
   });

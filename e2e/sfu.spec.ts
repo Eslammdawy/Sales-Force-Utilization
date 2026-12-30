@@ -129,6 +129,20 @@ test.beforeAll(() => {
       30000,
       202611,
     ],
+    [
+      'Orphan Territory',
+      'Orphan DM',
+      'Orphan AM',
+      'LM_Unmapped',
+      'ORP99',
+      'LineA',
+      'BrandBeta',
+      'BetaTab',
+      50000,
+      40000,
+      30000,
+      202611,
+    ],
   ];
   const salesWb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(
@@ -212,7 +226,13 @@ test('end-to-end SFU workflow: upload, hire, DQ, export/import, dark mode', asyn
   await expect(dqDialog.getByText('Month mismatch detected')).toBeVisible();
 
   await dqDialog.getByRole('button', { name: /Unmatched Sales/i }).click();
-  await expect(dqDialog.getByText('LM_Dummy')).toBeVisible();
+  await expect(dqDialog.getByText('LM_Unmapped')).toBeVisible();
+  await expect(dqDialog.getByText('LM_Dummy')).toBeHidden();
+  await expect(
+    dqDialog.getByText(
+      'Unassigned / unmatched sales values are excluded from the org tree rollups and shown here for audit.',
+    ),
+  ).toBeHidden();
 
   await dqDialog.getByRole('button', { name: /Reps w\/ No Sales/i }).click();
   await expect(dqDialog.getByText('rep_vac_1')).toBeVisible();

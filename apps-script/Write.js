@@ -199,6 +199,12 @@ function getFFWriteContext_(ss) {
     colIndexes.push(hIdx[name]);
   }
   var cols = readColumns(sheet, colIndexes, lastRow);
+  var dateColIdx = hIdx['Date'];
+  if (dateColIdx !== undefined) {
+    colMap.Date = dateColIdx;
+    var dateCols = readColumns(sheet, [dateColIdx], lastRow);
+    cols[dateColIdx] = dateCols[dateColIdx];
+  }
   return {
     sheet: sheet,
     timeZone: timeZone,
@@ -206,6 +212,30 @@ function getFFWriteContext_(ss) {
     colMap: colMap,
     cols: cols,
   };
+}
+
+function detectStructureMonthFromCtx_(ctx) {
+  var cDate = ctx.colMap.Date !== undefined ? ctx.cols[ctx.colMap.Date] : null;
+  var cEmp5Name = ctx.cols[ctx.colMap.Emp5Name];
+  if (cDate) {
+    var counts = Object.create(null);
+    for (var r = 0; r < ctx.numRows; r++) {
+      if (!cellToString(cEmp5Name[r], 'text', ctx.timeZone)) continue;
+      var m = cellToString(cDate[r], 'month', ctx.timeZone);
+      if (m) counts[m] = (counts[m] || 0) + 1;
+    }
+    var best = '';
+    var bestCount = 0;
+    var keys = Object.keys(counts);
+    for (var i = 0; i < keys.length; i++) {
+      if (counts[keys[i]] > bestCount) {
+        best = keys[i];
+        bestCount = counts[keys[i]];
+      }
+    }
+    if (best) return best;
+  }
+  return getVersionMeta_().allocationMonth || '';
 }
 
 /** Works out the position level strictly from kept rows across all 5 username columns. */
@@ -446,6 +476,7 @@ function handleSaveHire_(ss, params) {
 
     var now = new Date().toISOString();
     var hireId = Utilities.getUuid();
+    var structureMonth = detectStructureMonthFromCtx_(ctx);
     var record = {
       hireId: hireId,
       positionUsername: targetNorm,
@@ -463,6 +494,7 @@ function handleSaveHire_(ss, params) {
       status: 'active',
       createdAt: now,
       updatedAt: now,
+      structureMonth: structureMonth,
     };
     appendHireRow_(ss, record);
     SpreadsheetApp.flush();
@@ -486,6 +518,7 @@ function handleSaveHire_(ss, params) {
       status: 'active',
       createdAt: now,
       updatedAt: now,
+      structureMonth: structureMonth,
     };
   } finally {
     lock.releaseLock();

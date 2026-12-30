@@ -363,10 +363,10 @@ describe('Apps Script backend (in-memory GAS runtime)', () => {
     expect(notMod.data.notModified).toBe(true);
 
     // Evict one chunk from L1 -> must fall back to L2 drive and refill L1
-    env.cache.delete(`sfu_snap_${s1.data.version}_0`);
+    env.cache.delete(`sfu_snap_v2_${s1.data.version}_0`);
     const s3 = env.post({ action: 'snapshot', key: ownerKey });
     expect(s3.data.source).toBe('drive');
-    expect(env.cache.has(`sfu_snap_${s1.data.version}_0`)).toBe(true);
+    expect(env.cache.has(`sfu_snap_v2_${s1.data.version}_0`)).toBe(true);
 
     // 2. Version race: bump DATA_VERSION during build -> must NOT cache stale build
     const bump = env.context.bumpDataVersion_ as () => string;
@@ -377,7 +377,7 @@ describe('Apps Script backend (in-memory GAS runtime)', () => {
     const raced = env.post({ action: 'snapshot', key: ownerKey });
     expect(raced.ok).toBe(true);
     expect(raced.data.source).toBe('build');
-    expect(env.cache.has(`sfu_snap_${staleVersion}_meta`)).toBe(false);
+    expect(env.cache.has(`sfu_snap_v2_${staleVersion}_meta`)).toBe(false);
     env.onBeforeBuildSnapshot = undefined;
 
     // 3. Cache rebuild failure after saveHire does NOT fail the save
@@ -460,5 +460,73 @@ describe('Apps Script backend (in-memory GAS runtime)', () => {
     expect(rebuiltSnap.ok).toBe(true);
     expect(rebuiltSnap.data.source).toBe('build');
     expect(rebuiltSnap.data.version).toBe(removed.data.version);
+  });
+
+  it('supports new Sales schema (L1PosName/L2PosName/L5Name), Position + dmPosMap, dummy filtering, cacheSchema invalidation, and structureMonth on legacy 16-col Hires sheet', () => {
+    const ff = new FakeSheet('FFAllocation', [
+      [
+        'PositionID', 'Position', 'BrickID', 'Brick', 'Line', 'Share', 'Date', 'HiringDate',
+        'Emp1Code', 'Emp1Name', 'Emp1Username', 'Emp2Name', 'Emp2Username',
+        'Emp3Name', 'Emp3Username', 'Emp4Name', 'Emp4Username', 'Emp5Name', 'Emp5Username',
+      ],
+      [
+        'P1', 'POS_MR_1', 'B1', 'Cairo', 'LineA', 1, 202611, '',
+        'E1', 'Cairo_Vacant_A', 'rep_vac', 'DM One', 'dm_1', 'AM One', 'am_1', 'LM One', 'lm_1', 'BUM One', 'bum_1',
+      ],
+      [
+        'PDM', 'POS_DM_1', 'B1', 'Cairo', 'LineA', 0, 202611, '',
+        'dm_1', 'DM One', 'dm_1', '', '', '', '', '', '', '', '',
+      ],
+    ]);
+    // New Sales schema without EmployeeCode / LineName / LastYearValue
+    const sales = new FakeSheet('Sales', [
+      ['Date', 'L1Name', 'L2Name', 'L3Name', 'L4Name', 'L5Name', 'L1PosName', 'L2PosName', 'BrandName', 'ItemName', 'TargetValue', 'SalesValue'],
+      [202611, 'Cairo_Updated_A', 'DM One', 'AM One', 'LM One', 'BUM One', 'POS_MR_1', 'POS_DM_1', 'BrandA', 'Item1', 100, 120],
+      [202611, 'Rep_Dummy', 'DM_Dummy', 'AM_Dummy', 'LM_Dummy', 'Dr.Dina', 'POS_MR_DUMMY', 'POS_DM_DUMMY', 'BrandX', 'ItemX', 500, 500],
+    ]);
+    // Existing 16-column Hires sheet lacking structureMonth
+    const hires = new FakeSheet('Hires', [
+      [
+        'hireId', 'positionUsername', 'level', 'employeeName', 'sheetName',
+        'previousName', 'previousHiringDate', 'previousOwnName', 'previousOwnHiringDate',
+        'writtenHiringDate', 'hiringDate', 'salaryEGP', 'yearsOfExperience',
+        'status', 'createdAt', 'updatedAt',
+      ],
+    ]);
+
+    const env = createGasEnv([ff, sales, hires]);
+    const { ownerKey } = setupAuth(env);
+
+    // Seed an old v1 Drive cache entry to verify cacheSchema invalidation forces rebuild
+    env.props.set('DATA_VERSION', '42');
+    const driveApp = env.context.DriveApp as {
+      createFile: (name: string, content: string, mimeType: string) => { getId: () => string };
+    };
+    const oldFile = driveApp.createFile('sfu-snapshot-cache.txt', '{"version":"42"}\nstale', 'text/plain');
+    env.props.set('SNAPSHOT_FILE_ID', oldFile.getId());
+
+    const snap = env.post({ action: 'snapshot', key: ownerKey });
+    expect(snap.ok).toBe(true);
+    expect(snap.data.source).toBe('build');
+
+    const saved = env.post({
+      action: 'saveHire',
+      key: ownerKey,
+      positionUsername: 'rep_vac',
+      level: 'Rep',
+      expectedCurrentName: 'Cairo_Vacant_A',
+      newName: 'Cairo_New Hire_A',
+      hiringDate: '2026-11-10',
+      salary: 15000,
+      yearsOfExperience: 2,
+    });
+    expect(saved.ok).toBe(true);
+    expect(saved.data.hire.structureMonth).toBe('202611');
+    expect(hires.data[0]![16]).toBe('structureMonth');
+    expect(hires.data[1]![16]).toBe('202611');
+
+    const listed = env.post({ action: 'hires', key: ownerKey });
+    expect(listed.ok).toBe(true);
+    expect(listed.data.hires[0].structureMonth).toBe('202611');
   });
 });

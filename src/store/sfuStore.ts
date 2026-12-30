@@ -10,6 +10,7 @@ import {
   type DashboardMetricsResult,
 } from '../domain/calculateMetrics.ts';
 import {
+  computeProtectedHireUsernames,
   detectLiveHireConflicts,
   looseName,
   patchLiveSnapshotForHire,
@@ -401,6 +402,11 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
       allocationFileName: 'Google Sheets (FFAllocation)',
       salesFileName: state.liveSalesResult ? 'Google Sheets (Sales)' : null,
       loadedAt: now,
+      protectedHireUsernames: computeProtectedHireUsernames(
+        nextFf,
+        state.liveSalesResult,
+        nextRemoteHires,
+      ),
     });
 
     await sfuRepository.saveLiveCache({
@@ -623,17 +629,24 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
             salesResult: decoded.salesResult,
             dmOwn: decoded.dmOwn,
           });
-
-          nextLiveDataset = buildOrgDataset(nextFf, nextSales, {
-            allocationFileName: 'Google Sheets (FFAllocation)',
-            salesFileName: nextSales ? 'Google Sheets (Sales)' : null,
-            loadedAt: nextSyncedAt,
-          });
         }
       }
 
       const hiresRes = await sheetsApi.hires(key);
       const nextRemoteHires = hiresRes.hires;
+
+      if (nextFf) {
+        nextLiveDataset = buildOrgDataset(nextFf, nextSales, {
+          allocationFileName: 'Google Sheets (FFAllocation)',
+          salesFileName: nextSales ? 'Google Sheets (Sales)' : null,
+          loadedAt: nextSyncedAt ?? new Date().toISOString(),
+          protectedHireUsernames: computeProtectedHireUsernames(
+            nextFf,
+            nextSales,
+            nextRemoteHires,
+          ),
+        });
+      }
 
       const currentState = get();
       const activeDataset =
@@ -770,17 +783,33 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
     try {
       const res = await sheetsApi.hires(accessKey);
       const state = get();
+      const nextLiveDataset = state.liveFfResult
+        ? buildOrgDataset(state.liveFfResult, state.liveSalesResult, {
+            allocationFileName: 'Google Sheets (FFAllocation)',
+            salesFileName: state.liveSalesResult ? 'Google Sheets (Sales)' : null,
+            loadedAt: state.lastSyncedAt ?? new Date().toISOString(),
+            protectedHireUsernames: computeProtectedHireUsernames(
+              state.liveFfResult,
+              state.liveSalesResult,
+              res.hires,
+            ),
+          })
+        : state.liveDataset;
+      const activeDataset =
+        state.viewMode === 'live' ? nextLiveDataset : state.dataset;
       const computed = recomputeLiveView(
-        state.viewMode === 'live' ? state.liveDataset : state.dataset,
+        activeDataset,
         state.liveDmOwn,
         res.hires,
         state.selectedLines,
         state.viewMode,
       );
       set({
+        liveDataset: nextLiveDataset,
         remoteHires: res.hires,
         ...(state.viewMode === 'live'
           ? {
+              dataset: nextLiveDataset,
               hiresByUsername: computed.hiresByUsername,
               liveHireConflicts: computed.liveHireConflicts,
               metrics: computed.metrics,
@@ -1010,6 +1039,11 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
 
         // Show cached snapshot immediately before calling version
         const cached = await sfuRepository.getLiveCache();
+        const needsSchemaRefresh = Boolean(
+          cached &&
+            cached.ffResult.rows.length > 0 &&
+            cached.ffResult.rows[0]?.position === undefined,
+        );
         let cachedDataset: ParsedDataset | null = null;
         if (cached) {
           cachedDataset = buildOrgDataset(cached.ffResult, cached.salesResult, {
@@ -1054,7 +1088,7 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
         }));
 
         // Background version check + refresh
-        void get().syncFromSheets({ silent: true });
+        void get().syncFromSheets({ silent: true, force: needsSchemaRefresh });
         return;
       }
 

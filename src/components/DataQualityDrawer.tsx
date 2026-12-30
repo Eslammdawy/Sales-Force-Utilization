@@ -83,6 +83,7 @@ export function DataQualityDrawer() {
       return (
         row.l1Name.toLowerCase().includes(q) ||
         row.l4Name.toLowerCase().includes(q) ||
+        (row.l1PosName?.toLowerCase().includes(q) ?? false) ||
         row.employeeCode.toLowerCase().includes(q) ||
         row.lineName.toLowerCase().includes(q) ||
         row.brandName.toLowerCase().includes(q) ||
@@ -371,26 +372,50 @@ export function DataQualityDrawer() {
                 <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-400">
                   Sales Achievement Join Summary
                 </h3>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                <div
+                  className={cn(
+                    'grid grid-cols-2 gap-2.5',
+                    dq.matchCounts.position > 0 || dq.matchCounts.salesAdded > 0
+                      ? 'sm:grid-cols-4'
+                      : 'sm:grid-cols-5',
+                  )}
+                >
                   <StatBox
                     label="Total Sales Rows"
                     value={dq.totalSalesRowCount.toLocaleString()}
                   />
-                  <StatBox
-                    label="By Emp1Code"
-                    value={dq.matchCounts.emp1Code.toLocaleString()}
-                    tone="emerald"
-                  />
-                  <StatBox
-                    label="By Username"
-                    value={dq.matchCounts.emp1Username.toLocaleString()}
-                    tone="emerald"
-                  />
-                  <StatBox
-                    label="By Unique Name"
-                    value={dq.matchCounts.emp1Name.toLocaleString()}
-                    tone="emerald"
-                  />
+                  {dq.matchCounts.position > 0 || dq.matchCounts.salesAdded > 0 ? (
+                    <>
+                      <StatBox
+                        label="By Position"
+                        value={dq.matchCounts.position.toLocaleString()}
+                        tone="emerald"
+                      />
+                      <StatBox
+                        label="Added from Sales"
+                        value={dq.matchCounts.salesAdded.toLocaleString()}
+                        tone="emerald"
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <StatBox
+                        label="By Emp1Code"
+                        value={dq.matchCounts.emp1Code.toLocaleString()}
+                        tone="emerald"
+                      />
+                      <StatBox
+                        label="By Username"
+                        value={dq.matchCounts.emp1Username.toLocaleString()}
+                        tone="emerald"
+                      />
+                      <StatBox
+                        label="By Unique Name"
+                        value={dq.matchCounts.emp1Name.toLocaleString()}
+                        tone="emerald"
+                      />
+                    </>
+                  )}
                   <StatBox
                     label="Unmatched"
                     value={dq.matchCounts.unmatched.toLocaleString()}
@@ -534,13 +559,15 @@ export function DataQualityDrawer() {
                 </button>
               </div>
 
-              <div className="rounded-lg border border-sky-200 dark:border-sky-800/80 bg-sky-50/80 dark:bg-sky-950/40 px-3 py-2 text-[11px] text-sky-900 dark:text-sky-200 flex items-center gap-2">
-                <Info className="h-3.5 w-3.5 shrink-0" />
-                <span>
-                  Unassigned / unmatched sales values are excluded from the org
-                  tree rollups and shown here for audit.
-                </span>
-              </div>
+              {dq.unmatchedSalesRows.length > 0 && (
+                <div className="rounded-lg border border-sky-200 dark:border-sky-800/80 bg-sky-50/80 dark:bg-sky-950/40 px-3 py-2 text-[11px] text-sky-900 dark:text-sky-200 flex items-center gap-2">
+                  <Info className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    Showing only rows without a valid position or hierarchy that
+                    could not be placed on the org tree.
+                  </span>
+                </div>
+              )}
 
               {unmatchedSubView === 'l4' ? (
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
@@ -606,7 +633,7 @@ export function DataQualityDrawer() {
                         type="text"
                         value={unmatchedSearch}
                         onChange={(e) => setUnmatchedSearch(e.target.value)}
-                        placeholder="Search L1, L4, code, line, brand, or item..."
+                        placeholder="Search L1, position, L4, code, line, brand, or item..."
                         className="w-full h-8 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 pl-8 pr-3 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500"
                       />
                     </div>
@@ -627,7 +654,7 @@ export function DataQualityDrawer() {
                       <thead className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 font-semibold text-slate-600 dark:text-slate-300">
                         <tr>
                           <th className="px-2.5 py-2">L1Name</th>
-                          <th className="px-2.5 py-2">Code</th>
+                          <th className="px-2.5 py-2">Position / Code</th>
                           <th className="px-2.5 py-2">L4Name</th>
                           <th className="px-2.5 py-2">Line / Brand</th>
                           <th className="px-2.5 py-2 text-right">Target</th>
@@ -636,18 +663,18 @@ export function DataQualityDrawer() {
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                         {rawPageRows.map((r, i) => (
-                          <tr key={`${r.employeeCode}-${r.itemName}-${i}`}>
+                          <tr key={`${r.l1PosName ?? r.employeeCode}-${r.itemName}-${i}`}>
                             <td className="px-2.5 py-1.5 text-slate-900 dark:text-slate-100 font-medium">
                               {r.l1Name || '—'}
                             </td>
                             <td className="px-2.5 py-1.5 font-mono text-slate-500 dark:text-slate-400">
-                              {r.employeeCode || '—'}
+                              {r.l1PosName || r.employeeCode || '—'}
                             </td>
                             <td className="px-2.5 py-1.5 text-slate-700 dark:text-slate-300">
                               {r.l4Name || '—'}
                             </td>
                             <td className="px-2.5 py-1.5 text-slate-600 dark:text-slate-400">
-                              {r.lineName || '—'} · {r.brandName || '—'}
+                              {[r.lineName, r.brandName].filter(Boolean).join(' · ') || '—'}
                             </td>
                             <td className="px-2.5 py-1.5 text-right tabular-nums text-slate-700 dark:text-slate-300">
                               {formatCompactNumber(r.targetValue)}

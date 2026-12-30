@@ -83,23 +83,24 @@ describe('SFU acceptance checks against real Data/ workbooks', () => {
     expect(dq.matchedTargetPct).not.toBeNull();
     expect(Math.abs((dq.matchedTargetPct ?? 0) - 87.79)).toBeLessThanOrEqual(0.1);
 
-    expect(Math.abs(dq.totalSalesValue - 79_209_000)).toBeLessThanOrEqual(5000);
+    expect(Math.abs(dq.totalSalesValue - 77_189_000)).toBeLessThanOrEqual(5000);
     expect(dq.matchedSalesPct).not.toBeNull();
-    expect(Math.abs((dq.matchedSalesPct ?? 0) - 89.36)).toBeLessThanOrEqual(0.1);
+    expect(Math.abs((dq.matchedSalesPct ?? 0) - 91.70)).toBeLessThanOrEqual(0.1);
 
     // Non_Promoted excluded everywhere
     expect(dataset.availableLines.some((l) => /non_promoted/i.test(l))).toBe(false);
     expect(dq.salesOnlyLines.some((l) => /non_promoted/i.test(l))).toBe(false);
 
-    // No Unknown or Others employees anywhere on the tree
+    // No Unknown, Others, or Dummy employees anywhere on the tree
     for (const pos of Object.values(dataset.positionsById)) {
-      expect(/unknown|others/i.test(pos.displayName)).toBe(false);
+      expect(/unknown|others|dummy/i.test(pos.displayName)).toBe(false);
     }
 
-    // No excluded lines, Unknown/Others names, or LY-only/all-zero rows in unmatchedSalesRows
+    // No excluded lines, Unknown/Others/Dummy names, or LY-only/all-zero rows in unmatchedSalesRows
     for (const row of dq.unmatchedSalesRows) {
       expect(/non_promoted/i.test(row.lineName)).toBe(false);
-      expect(/unknown|others/i.test(row.l1Name)).toBe(false);
+      expect(/unknown|others|dummy/i.test(row.l1Name)).toBe(false);
+      expect(/unknown|others|dummy/i.test(row.l4Name)).toBe(false);
       expect(row.targetValue === 0 && row.salesValue === 0).toBe(false);
     }
   });
@@ -113,7 +114,9 @@ describe('SFU acceptance checks against real Data/ workbooks', () => {
       Math.abs(dq.matchedSalesValue + dq.unmatchedSalesValue - dq.totalSalesValue),
     ).toBeLessThan(1e-2);
     expect(
-      dq.matchCounts.emp1Code +
+      dq.matchCounts.position +
+        dq.matchCounts.salesAdded +
+        dq.matchCounts.emp1Code +
         dq.matchCounts.emp1Username +
         dq.matchCounts.emp1Name +
         dq.matchCounts.unmatched,

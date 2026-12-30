@@ -25,6 +25,7 @@ export interface SnapshotV1 {
     rowCount: number;
     cols: {
       positionId: number[];
+      position?: number[];
       brickId: number[];
       brick: number[];
       line: number[];
@@ -54,17 +55,21 @@ export interface SnapshotV1 {
       l2Name: number[];
       l3Name: number[];
       l4Name: number[];
-      employeeCode: number[];
-      lineName: number[];
+      l5Name?: number[];
+      l1PosName?: number[];
+      l2PosName?: number[];
+      employeeCode?: number[];
+      lineName?: number[];
       brandName: number[];
       itemName: number[];
       targetValue: number[];
       salesValue: number[];
-      lastYearValue: number[];
+      lastYearValue?: number[];
       date: number[];
     };
   } | null;
   dmOwn: Record<string, DmOwnEntry>;
+  dmPosMap?: Record<string, string>;
 }
 
 export interface DecodedSnapshot {
@@ -101,13 +106,15 @@ export function decodeSnapshotObject(snap: SnapshotV1): DecodedSnapshot {
   }
 
   const d = snap.dict;
-  const str = (col: number[], i: number): string => d[col[i] ?? 0] ?? '';
+  const str = (col: number[] | undefined, i: number): string =>
+    col ? (d[col[i] ?? 0] ?? '') : '';
 
   const fc = snap.ff.cols;
   const ffRows: AllocationRow[] = new Array(snap.ff.rowCount);
   for (let i = 0; i < snap.ff.rowCount; i++) {
     ffRows[i] = {
       positionId: str(fc.positionId, i),
+      position: fc.position ? str(fc.position, i) : '',
       brickId: str(fc.brickId, i),
       brick: str(fc.brick, i),
       line: str(fc.line, i),
@@ -134,6 +141,7 @@ export function decodeSnapshotObject(snap: SnapshotV1): DecodedSnapshot {
     rawRowCount: snap.ff.rawRowCount,
     droppedEmptyEmp5Count: snap.ff.droppedEmptyEmp5Count,
     droppedExcludedBumCounts: snap.ff.droppedExcludedBumCounts ?? {},
+    dmUsernameByPosition: snap.dmPosMap ?? {},
   };
 
   let salesResult: ParseSalesResult | null = null;
@@ -146,13 +154,16 @@ export function decodeSnapshotObject(snap: SnapshotV1): DecodedSnapshot {
         l2Name: str(sc.l2Name, i),
         l3Name: str(sc.l3Name, i),
         l4Name: str(sc.l4Name, i),
+        l5Name: str(sc.l5Name, i),
+        l1PosName: str(sc.l1PosName, i),
+        l2PosName: str(sc.l2PosName, i),
         employeeCode: str(sc.employeeCode, i),
         lineName: str(sc.lineName, i),
         brandName: str(sc.brandName, i),
         itemName: str(sc.itemName, i),
         targetValue: sc.targetValue[i] ?? 0,
         salesValue: sc.salesValue[i] ?? 0,
-        lastYearValue: sc.lastYearValue[i] ?? 0,
+        lastYearValue: sc.lastYearValue ? (sc.lastYearValue[i] ?? 0) : 0,
         date: str(sc.date, i),
       };
     }

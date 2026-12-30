@@ -84,6 +84,7 @@ function readAllHiresRaw_(ss) {
       status: cellToString(get(row, 'status'), 'text', timeZone) || 'active',
       createdAt: formatIsoTimestamp_(get(row, 'createdAt')),
       updatedAt: formatIsoTimestamp_(get(row, 'updatedAt')),
+      structureMonth: cellToString(get(row, 'structureMonth'), 'text', timeZone),
     });
   }
   return out;
@@ -102,6 +103,7 @@ function serializeHireRow_(raw, includeSensitive) {
     status: raw.status,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
+    structureMonth: raw.structureMonth || '',
   };
   if (includeSensitive) {
     obj.salaryEGP = raw.salaryEGP;
@@ -125,6 +127,16 @@ function readAllHires_(ss, includeSensitive) {
 
 function appendHireRow_(ss, data) {
   var sheet = getOrCreateHiresSheet_(ss);
+  var timeZone = ss.getSpreadsheetTimeZone();
+  var headerWidth = Math.max(sheet.getLastColumn(), SFU.HIRES_HEADERS.length);
+  var headerRow = sheet.getRange(1, 1, 1, headerWidth).getValues()[0];
+  var hIdx = buildHeaderIndex(headerRow, timeZone);
+  if (hIdx['structureMonth'] === undefined) {
+    var structMonthCol = hiresColIndex_('structureMonth');
+    if (structMonthCol >= 0) {
+      sheet.getRange(1, structMonthCol + 1).setValue('structureMonth');
+    }
+  }
   var rowValues = [
     toCellValue(data.hireId),
     toCellValue(data.positionUsername),
@@ -142,6 +154,7 @@ function appendHireRow_(ss, data) {
     toCellValue(data.status),
     toCellValue(data.createdAt),
     toCellValue(data.updatedAt),
+    toCellValue(data.structureMonth || ''),
   ];
   var targetRow = sheet.getLastRow() + 1;
   sheet.getRange(targetRow, 1, 1, SFU.HIRES_HEADERS.length).setValues([rowValues]);

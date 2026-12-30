@@ -49,7 +49,7 @@ function getVersionMeta_() {
 }
 
 function cacheKeyPrefix_(version) {
-  return 'sfu_snap_' + version + '_';
+  return 'sfu_snap_v' + SFU.CACHE_SCHEMA_VERSION + '_' + version + '_';
 }
 
 function readFromL1Cache_(version) {
@@ -130,7 +130,13 @@ function readFromDriveCache_(expectedVersion) {
     if (nl < 0) return null;
 
     var header = JSON.parse(content.slice(0, nl));
-    if (!header || String(header.version) !== String(expectedVersion)) return null;
+    if (
+      !header ||
+      String(header.version) !== String(expectedVersion) ||
+      header.cacheSchema !== SFU.CACHE_SCHEMA_VERSION
+    ) {
+      return null;
+    }
 
     var payload = content.slice(nl + 1);
     if (!payload) return null;
@@ -150,6 +156,7 @@ function readFromDriveCache_(expectedVersion) {
 function writeToDriveCache_(version, entry) {
   var header = JSON.stringify({
     version: version,
+    cacheSchema: SFU.CACHE_SCHEMA_VERSION,
     jsonBytes: entry.jsonBytes,
     gzipBytes: entry.gzipBytes,
     allocationMonth: entry.allocationMonth || null,

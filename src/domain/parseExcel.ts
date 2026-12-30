@@ -129,6 +129,7 @@ export function parseFFAllocationBuffer(buffer: ArrayBuffer): ParseFFResult {
   };
 
   const iPositionId = col('PositionID');
+  const iPosition = idx.get('Position');
   const iBrickId = col('BrickID');
   const iBrick = col('Brick');
   const iLine = col('Line');
@@ -149,6 +150,7 @@ export function parseFFAllocationBuffer(buffer: ArrayBuffer): ParseFFResult {
 
   const rows: AllocationRow[] = [];
   const dateCounts = new Map<string, number>();
+  const dmUsernameByPosition: Record<string, string> = {};
   let droppedEmptyEmp5Count = 0;
   const droppedExcludedBumCounts: Record<string, number> = {};
   let rawRowCount = 0;
@@ -158,10 +160,16 @@ export function parseFFAllocationBuffer(buffer: ArrayBuffer): ParseFFResult {
     if (!raw || raw.length === 0) continue;
     rawRowCount++;
 
-    // Rule 1: Drop every row where Emp5Name is empty
+    const position = iPosition !== undefined ? cellToString(raw[iPosition]) : '';
+
+    // Rule 1: Drop every row where Emp5Name is empty (keep DM/AM/LM position map)
     const emp5Name = cellToString(raw[iEmp5Name]);
     if (!emp5Name) {
       droppedEmptyEmp5Count++;
+      const ownUser = cellToString(raw[iEmp1Username]);
+      if (position && ownUser) {
+        dmUsernameByPosition[position.toLowerCase()] = ownUser.toLowerCase();
+      }
       continue;
     }
 
@@ -179,7 +187,7 @@ export function parseFFAllocationBuffer(buffer: ArrayBuffer): ParseFFResult {
       continue;
     }
 
-    // Rule 4: Drop rows where any level employee name contains Unknown or Others
+    // Rule 4: Drop rows where any level employee name or position contains Unknown, Others, or Dummy
     const emp1Name = cellToString(raw[iEmp1Name]);
     const emp2Name = cellToString(raw[iEmp2Name]);
     const emp3Name = cellToString(raw[iEmp3Name]);
@@ -189,7 +197,8 @@ export function parseFFAllocationBuffer(buffer: ArrayBuffer): ParseFFResult {
       IGNORED_EMPLOYEE_NAME_PATTERN.test(emp2Name) ||
       IGNORED_EMPLOYEE_NAME_PATTERN.test(emp3Name) ||
       IGNORED_EMPLOYEE_NAME_PATTERN.test(emp4Name) ||
-      IGNORED_EMPLOYEE_NAME_PATTERN.test(emp5Name)
+      IGNORED_EMPLOYEE_NAME_PATTERN.test(emp5Name) ||
+      (position && IGNORED_EMPLOYEE_NAME_PATTERN.test(position))
     ) {
       continue;
     }
@@ -201,6 +210,7 @@ export function parseFFAllocationBuffer(buffer: ArrayBuffer): ParseFFResult {
 
     rows.push({
       positionId: cellToString(raw[iPositionId]),
+      position,
       brickId: cellToString(raw[iBrickId]),
       brick: cellToString(raw[iBrick]),
       line,
@@ -227,6 +237,7 @@ export function parseFFAllocationBuffer(buffer: ArrayBuffer): ParseFFResult {
     rawRowCount,
     droppedEmptyEmp5Count,
     droppedExcludedBumCounts,
+    dmUsernameByPosition,
   };
 }
 
@@ -282,13 +293,16 @@ export function parseSalesBuffer(buffer: ArrayBuffer): ParseSalesResult {
   const iL2Name = optCol('L2Name');
   const iL3Name = optCol('L3Name');
   const iL4Name = optCol('L4Name');
-  const iEmployeeCode = col('EmployeeCode');
-  const iLineName = col('LineName');
+  const iL5Name = optCol('L5Name');
+  const iL1PosName = optCol('L1PosName');
+  const iL2PosName = optCol('L2PosName');
+  const iEmployeeCode = optCol('EmployeeCode');
+  const iLineName = optCol('LineName');
   const iBrandName = col('BrandName');
   const iItemName = col('ItemName');
   const iTargetValue = col('TargetValue');
   const iSalesValue = col('SalesValue');
-  const iLastYearValue = col('LastYearValue');
+  const iLastYearValue = optCol('LastYearValue');
   const iDate = col('Date');
 
   const rows: SalesRow[] = [];
@@ -310,13 +324,16 @@ export function parseSalesBuffer(buffer: ArrayBuffer): ParseSalesResult {
       l2Name: iL2Name !== undefined ? cellToString(raw[iL2Name]) : '',
       l3Name: iL3Name !== undefined ? cellToString(raw[iL3Name]) : '',
       l4Name: iL4Name !== undefined ? cellToString(raw[iL4Name]) : '',
-      employeeCode: cellToString(raw[iEmployeeCode]),
-      lineName: cellToString(raw[iLineName]),
+      l5Name: iL5Name !== undefined ? cellToString(raw[iL5Name]) : '',
+      l1PosName: iL1PosName !== undefined ? cellToString(raw[iL1PosName]) : '',
+      l2PosName: iL2PosName !== undefined ? cellToString(raw[iL2PosName]) : '',
+      employeeCode: iEmployeeCode !== undefined ? cellToString(raw[iEmployeeCode]) : '',
+      lineName: iLineName !== undefined ? cellToString(raw[iLineName]) : '',
       brandName: cellToString(raw[iBrandName]),
       itemName: cellToString(raw[iItemName]),
       targetValue: cellToNumber(raw[iTargetValue]),
       salesValue: cellToNumber(raw[iSalesValue]),
-      lastYearValue: cellToNumber(raw[iLastYearValue]),
+      lastYearValue: iLastYearValue !== undefined ? cellToNumber(raw[iLastYearValue]) : 0,
       date,
     });
   }

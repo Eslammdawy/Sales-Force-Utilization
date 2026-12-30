@@ -6,7 +6,7 @@ export const EXCLUDED_BUM_NAMES = [
 
 export const EXCLUDED_LINES = ['non_promoted'] as const;
 
-export const IGNORED_EMPLOYEE_NAME_PATTERN = /unknown|others/i;
+export const IGNORED_EMPLOYEE_NAME_PATTERN = /unknown|others|dummy/i;
 
 export const VACANT_PATTERN = /vac/i;
 
@@ -49,12 +49,9 @@ export const REQUIRED_FF_COLUMNS = [
 
 export const REQUIRED_SALES_COLUMNS = [
   'L1Name',
-  'EmployeeCode',
-  'LineName',
   'BrandName',
   'ItemName',
   'TargetValue',
   'SalesValue',
-  'LastYearValue',
   'Date',
 ] as const;

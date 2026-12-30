@@ -12,11 +12,13 @@ var SFU = {
   // Lower-cased, trimmed. Must match EXCLUDED_LINES in src/config/sfuConfig.ts.
   EXCLUDED_LINES: ['non_promoted'],
   // Must match IGNORED_EMPLOYEE_NAME_PATTERN in src/config/sfuConfig.ts.
-  IGNORED_EMPLOYEE_NAME_RE: /unknown|others/i,
+  IGNORED_EMPLOYEE_NAME_RE: /unknown|others|dummy/i,
+  CACHE_SCHEMA_VERSION: 2,
 
   // kind: text | number | month (Date cells -> YYYYMM) | day (Date cells -> YYYYMMDD)
   FF_COLUMNS: [
     { key: 'positionId', header: 'PositionID', kind: 'text' },
+    { key: 'position', header: 'Position', kind: 'text', optional: true },
     { key: 'brickId', header: 'BrickID', kind: 'text' },
     { key: 'brick', header: 'Brick', kind: 'text' },
     { key: 'line', header: 'Line', kind: 'text' },
@@ -41,13 +43,16 @@ var SFU = {
     { key: 'l2Name', header: 'L2Name', kind: 'text', required: false },
     { key: 'l3Name', header: 'L3Name', kind: 'text', required: false },
     { key: 'l4Name', header: 'L4Name', kind: 'text', required: false },
-    { key: 'employeeCode', header: 'EmployeeCode', kind: 'text', required: true },
-    { key: 'lineName', header: 'LineName', kind: 'text', required: true },
+    { key: 'l5Name', header: 'L5Name', kind: 'text', required: false },
+    { key: 'l1PosName', header: 'L1PosName', kind: 'text', required: false },
+    { key: 'l2PosName', header: 'L2PosName', kind: 'text', required: false },
+    { key: 'employeeCode', header: 'EmployeeCode', kind: 'text', required: false },
+    { key: 'lineName', header: 'LineName', kind: 'text', required: false },
     { key: 'brandName', header: 'BrandName', kind: 'text', required: true },
     { key: 'itemName', header: 'ItemName', kind: 'text', required: true },
     { key: 'targetValue', header: 'TargetValue', kind: 'number', required: true },
     { key: 'salesValue', header: 'SalesValue', kind: 'number', required: true },
-    { key: 'lastYearValue', header: 'LastYearValue', kind: 'number', required: true },
+    { key: 'lastYearValue', header: 'LastYearValue', kind: 'number', required: false },
     { key: 'date', header: 'Date', kind: 'month', required: true },
   ],
 
@@ -68,6 +73,7 @@ var SFU = {
     'status',
     'createdAt',
     'updatedAt',
+    'structureMonth',
   ],
   HIRES_UNDO_HEADERS: [
     'previousName',
