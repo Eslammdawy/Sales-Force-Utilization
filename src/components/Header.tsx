@@ -1,8 +1,10 @@
-import { useRef, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   AlertTriangle,
   Calendar,
+  ChevronDown,
   Download,
+  FileSpreadsheet,
   History,
   Loader2,
   Moon,
@@ -23,6 +25,8 @@ import { SyncStatusControls } from './SyncStatusControls.tsx';
 export function Header() {
   const structureInputRef = useRef<HTMLInputElement | null>(null);
   const salesInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadMenuRef = useRef<HTMLDivElement | null>(null);
+  const [uploadMenuOpen, setUploadMenuOpen] = useState(false);
 
   const isUploading = useSfuStore((s) => s.isUploading);
   const uploadMessage = useSfuStore((s) => s.uploadMessage);
@@ -83,6 +87,35 @@ export function Header() {
       (dataset.dataQuality.sharedLineBricks.some((g) => !g.sumsTo100) ? 1 : 0)
     : 0;
 
+  useEffect(() => {
+    if (isUploading) {
+      setUploadMenuOpen(false);
+    }
+  }, [isUploading]);
+
+  useEffect(() => {
+    if (!uploadMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (
+        uploadMenuRef.current &&
+        !uploadMenuRef.current.contains(e.target as Node)
+      ) {
+        setUploadMenuOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setUploadMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      window.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [uploadMenuOpen]);
+
   const handleFileChange = (kind: UploadKind) => (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -102,19 +135,22 @@ export function Header() {
   return (
     <header className="shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 z-30">
       {/* Primary top bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 border-b border-slate-100 dark:border-slate-800">
-        <div className="flex items-center gap-3 min-w-0 flex-wrap">
+      <div
+        data-testid="header-primary-bar"
+        className="flex items-center justify-between gap-2 flex-nowrap px-4 py-1.5 border-b border-slate-100 dark:border-slate-800"
+      >
+        <div className="flex items-center gap-2.5 min-w-0 flex-nowrap">
           <div className="flex items-center gap-2 shrink-0">
             <img
               src="/hpg-logo.jpg"
               alt="Hefny Pharma Group logo"
-              className="h-9 w-9 shrink-0 rounded-lg bg-white object-contain p-0.5 border border-slate-200 dark:border-slate-700 shadow-xs"
+              className="h-8 w-8 shrink-0 rounded-lg bg-white object-contain p-0.5 border border-slate-200 dark:border-slate-700 shadow-xs"
             />
-            <div>
-              <h1 className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-tight">
+            <div className="min-w-0">
+              <h1 className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-tight whitespace-nowrap">
                 Sales Force Utilization
               </h1>
-              <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight">
+              <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight whitespace-nowrap">
                 {isLive
                   ? 'SFE Development Team'
                   : 'Egypt Pharma SFE · Browser-Local App'}
@@ -123,8 +159,8 @@ export function Header() {
           </div>
 
           {dataset && (
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-0.5 text-[11px] font-medium text-slate-700 dark:text-slate-300">
+            <div className="flex items-center gap-1.5 flex-nowrap min-w-0">
+              <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:text-slate-300">
                 <Calendar className="h-3 w-3 text-slate-400" />
                 Structure:{' '}
                 <strong className="text-slate-900 dark:text-slate-100">
@@ -136,7 +172,7 @@ export function Header() {
 
               <span
                 className={cn(
-                  'inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium',
+                  'shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium',
                   resolvedPair.activeSalesMonth
                     ? 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
                     : 'border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400',
@@ -162,7 +198,7 @@ export function Header() {
 
               {resolvedPair.monthMismatch && (
                 <span
-                  className="inline-flex items-center gap-1 rounded-full border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200"
+                  className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200"
                   title="Structure and Sales files are from different months."
                 >
                   <AlertTriangle className="h-3 w-3" />
@@ -172,27 +208,19 @@ export function Header() {
 
               {!resolvedPair.isLatestStructureMonth && (
                 <span
-                  className="inline-flex items-center gap-1 rounded-full border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/60 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700 dark:text-indigo-200"
+                  className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:text-indigo-200"
                   title="Viewing an archived historical month. Local hires only apply to the latest uploaded structure month."
                 >
                   <History className="h-3 w-3" />
-                  Historical (read-only)
+                  <span>Historical</span>
+                  <span className="hidden xl:inline">(read-only)</span>
                 </span>
               )}
             </div>
           )}
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          {isUploading && (
-            <span className="inline-flex items-center gap-1.5 text-xs text-indigo-700 dark:text-indigo-200 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 rounded-lg px-2.5 h-8">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              <span className="max-w-[200px] truncate">
-                {uploadMessage ?? 'Parsing...'}
-              </span>
-            </span>
-          )}
-
+        <div className="flex items-center gap-1.5 shrink-0 flex-nowrap">
           <input
             ref={structureInputRef}
             type="file"
@@ -210,35 +238,93 @@ export function Header() {
             data-testid="header-sales-input"
           />
 
-          <button
-            type="button"
-            disabled={isUploading}
-            onClick={() => structureInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 h-8 rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-700 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-          >
-            <Upload className="h-3.5 w-3.5" />
-            {isLive ? 'Preview Structure' : 'Upload Structure'}
-          </button>
+          <div ref={uploadMenuRef} className="relative shrink-0">
+            <button
+              type="button"
+              disabled={isUploading}
+              onClick={() => setUploadMenuOpen((v) => !v)}
+              aria-expanded={uploadMenuOpen}
+              aria-haspopup="menu"
+              title={
+                isUploading
+                  ? (uploadMessage ?? 'Parsing Excel workbook...')
+                  : isLive
+                    ? 'Preview Excel files in memory'
+                    : 'Upload Structure or Sales Excel file'
+              }
+              className="inline-flex items-center gap-1.5 h-7 rounded-lg bg-indigo-600 px-2.5 text-[11px] font-semibold text-white hover:bg-indigo-700 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            >
+              {isUploading ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Parsing...</span>
+                </>
+              ) : (
+                <>
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>{isLive ? 'Preview' : 'Upload'}</span>
+                  <ChevronDown className="h-3 w-3 opacity-80" />
+                </>
+              )}
+            </button>
 
-          <button
-            type="button"
-            disabled={isUploading}
-            onClick={() => salesInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/60 px-3 text-xs font-semibold text-indigo-700 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-          >
-            <Upload className="h-3.5 w-3.5" />
-            {isLive ? 'Preview Sales' : 'Upload Sales'}
-          </button>
+            {uploadMenuOpen && !isUploading && (
+              <div
+                role="menu"
+                aria-label={isLive ? 'Preview Excel files' : 'Upload Excel files'}
+                className="absolute right-0 top-full mt-1.5 z-50 w-56 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg p-1.5 text-xs"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setUploadMenuOpen(false);
+                    structureInputRef.current?.click();
+                  }}
+                  className="w-full flex items-start gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-indigo-50 dark:hover:bg-indigo-950/60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                >
+                  <FileSpreadsheet className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <p className="font-semibold text-slate-900 dark:text-slate-100 leading-tight">
+                      {isLive ? 'Preview Structure' : 'Upload Structure'}
+                    </p>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      FFAllocation (.xlsx / .xls)
+                    </p>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setUploadMenuOpen(false);
+                    salesInputRef.current?.click();
+                  }}
+                  className="w-full flex items-start gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-indigo-50 dark:hover:bg-indigo-950/60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                >
+                  <FileSpreadsheet className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <p className="font-semibold text-slate-900 dark:text-slate-100 leading-tight">
+                      {isLive ? 'Preview Sales' : 'Upload Sales'}
+                    </p>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      Raw Data (.xlsx / .xls)
+                    </p>
+                  </div>
+                </button>
+              </div>
+            )}
+          </div>
 
           {visibleConflictCount > 0 && (
             <button
               type="button"
               onClick={() => setConflictModalOpen(true)}
-              className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-amber-400 dark:border-amber-600 bg-amber-100 dark:bg-amber-950/70 px-2.5 text-xs font-semibold text-amber-950 dark:text-amber-200 hover:bg-amber-200 dark:hover:bg-amber-900/70 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+              className="shrink-0 inline-flex items-center gap-1 h-7 rounded-lg border border-amber-400 dark:border-amber-600 bg-amber-100 dark:bg-amber-950/70 px-2 text-[11px] font-semibold text-amber-950 dark:text-amber-200 hover:bg-amber-200 dark:hover:bg-amber-900/70 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
               title="Resolve hire conflicts"
             >
               <AlertTriangle className="h-3.5 w-3.5 text-amber-700 dark:text-amber-400" />
-              <span>Conflicts</span>
+              <span className="sr-only xl:not-sr-only">Conflicts</span>
               <span className="rounded-full bg-amber-600 px-1.5 py-0.5 text-[10px] font-bold text-white tabular-nums leading-none">
                 {visibleConflictCount}
               </span>
@@ -249,10 +335,11 @@ export function Header() {
             <button
               type="button"
               onClick={() => setDqDrawerOpen(true)}
-              className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+              title="Data Quality"
+              className="shrink-0 inline-flex items-center gap-1 h-7 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
             >
               <ShieldCheck className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-              <span>Data Quality</span>
+              <span className="sr-only xl:not-sr-only">Data Quality</span>
               {dqAlertCount > 0 && (
                 <span className="rounded-full bg-amber-100 dark:bg-amber-950/80 border border-amber-300 dark:border-amber-700 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 dark:text-amber-300 tabular-nums leading-none">
                   {dqAlertCount}
@@ -264,10 +351,11 @@ export function Header() {
           <button
             type="button"
             onClick={() => setHiresDrawerOpen(true)}
-            className="relative inline-flex items-center gap-1.5 h-8 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            title="Hires"
+            className="relative shrink-0 inline-flex items-center gap-1 h-7 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
           >
             <Users className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-            <span>Hires</span>
+            <span className="sr-only xl:not-sr-only">Hires</span>
             {activeHireCount > 0 && (
               <span className="rounded-full bg-indigo-100 dark:bg-indigo-950/80 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300 tabular-nums leading-none">
                 {activeHireCount}
@@ -286,10 +374,11 @@ export function Header() {
           <button
             type="button"
             onClick={() => setExportModalOpen(true)}
-            className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            title="Export"
+            className="shrink-0 inline-flex items-center gap-1 h-7 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
           >
             <Download className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
-            <span>Export</span>
+            <span className="sr-only xl:not-sr-only">Export</span>
           </button>
 
           <button
@@ -298,7 +387,7 @@ export function Header() {
             aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
             aria-pressed={theme === 'dark'}
             title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            className="inline-flex items-center justify-center h-8 w-8 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-amber-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            className="shrink-0 inline-flex items-center justify-center h-7 w-7 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-amber-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
           >
             {theme === 'dark' ? (
               <Sun className="h-3.5 w-3.5" />

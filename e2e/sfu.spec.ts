@@ -351,3 +351,106 @@ test('org tree fullscreen mode supports layered Escape and exit button', async (
   await expect(expandAllBtn).toBeVisible();
   await expect(fullscreenBtn).toBeVisible();
 });
+
+test('primary header stays single-row with Upload dropdown at 1440px and 1100px', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByTestId('empty-structure-input').setInputFiles(ffPath);
+  await expect(page.getByText('Utilization (Active %) by Level')).toBeVisible();
+  await page.getByTestId('header-sales-input').setInputFiles(salesPath);
+  await expect(page.getByText('Month mismatch')).toBeVisible();
+
+  // Verify Upload dropdown opens, lists both menu items, and closes on Escape
+  const uploadBtn = page.getByRole('button', { name: 'Upload' });
+  await uploadBtn.click();
+  const uploadMenu = page.getByRole('menu', { name: 'Upload Excel files' });
+  await expect(uploadMenu).toBeVisible();
+  await expect(
+    uploadMenu.getByRole('menuitem', { name: /Upload Structure/i }),
+  ).toBeVisible();
+  await expect(
+    uploadMenu.getByRole('menuitem', { name: /Upload Sales/i }),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(uploadMenu).toBeHidden();
+
+  const headerBar = page.getByTestId('header-primary-bar');
+  const assertSingleRow = async (expectedWidth: number) => {
+    const barBox = await headerBar.boundingBox();
+    expect(barBox).not.toBeNull();
+    expect(barBox!.height).toBeLessThanOrEqual(52);
+    expect(barBox!.width).toBeLessThanOrEqual(expectedWidth + 1);
+
+    const items = [
+      headerBar.getByRole('heading', { name: 'Sales Force Utilization' }),
+      headerBar.getByText(/^Structure:/),
+      headerBar.getByText(/^Sales:/),
+      headerBar.getByText('Month mismatch'),
+      headerBar.getByRole('button', { name: 'Upload' }),
+      headerBar.getByRole('button', { name: /Data Quality/i }),
+      headerBar.getByRole('button', { name: /^Hires/i }),
+      headerBar.getByRole('button', { name: /Manage Data/i }),
+      headerBar.getByRole('button', { name: 'Export' }),
+      headerBar.getByRole('button', { name: /Switch to (dark|light) mode/i }),
+    ];
+
+    const boxes = await Promise.all(items.map((loc) => loc.boundingBox()));
+    const centers = boxes.map((box) => {
+      expect(box).not.toBeNull();
+      expect(box!.x + box!.width).toBeLessThanOrEqual(barBox!.x + barBox!.width + 1);
+      return box!.y + box!.height / 2;
+    });
+
+    const minCenter = Math.min(...centers);
+    const maxCenter = Math.max(...centers);
+    expect(maxCenter - minCenter).toBeLessThanOrEqual(12);
+
+    // Ensure no horizontal overflow on the primary bar
+    const overflow = await headerBar.evaluate(
+      (el) => el.scrollWidth - el.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+  };
+
+  // Default 1440px viewport: all secondary labels visible
+  await assertSingleRow(1440);
+  await expect(
+    headerBar.getByRole('button', { name: /Data Quality/i }),
+  ).toHaveCSS('width', /[6-9]\d|\d{3,}/);
+  const dqBox1440 = await headerBar
+    .getByRole('button', { name: /Data Quality/i })
+    .boundingBox();
+  const exportBox1440 = await headerBar
+    .getByRole('button', { name: 'Export' })
+    .boundingBox();
+  expect(dqBox1440!.width).toBeGreaterThan(80);
+  expect(exportBox1440!.width).toBeGreaterThan(60);
+
+  // Narrower 1100px viewport: single row still holds, secondary labels collapse cleanly
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await assertSingleRow(1100);
+  const dqBox1100 = await headerBar
+    .getByRole('button', { name: /Data Quality/i })
+    .boundingBox();
+  const exportBox1100 = await headerBar
+    .getByRole('button', { name: 'Export' })
+    .boundingBox();
+  expect(dqBox1100!.width).toBeLessThan(65);
+  expect(exportBox1100!.width).toBeLessThan(40);
+
+  // Upload dropdown remains unclipped and clickable at 1100px
+  await uploadBtn.click();
+  await expect(uploadMenu).toBeVisible();
+  const menuBox = await uploadMenu.boundingBox();
+  expect(menuBox).not.toBeNull();
+  expect(menuBox!.height).toBeGreaterThan(60);
+  await page.keyboard.press('Escape');
+
+  // Collapsed Data Quality button remains clickable by accessible name at 1100px
+  await headerBar.getByRole('button', { name: /Data Quality/i }).click();
+  await expect(
+    page.getByRole('dialog', { name: 'Data Quality Diagnostics' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Close data quality drawer' }).click();
+});
