@@ -181,9 +181,17 @@ test('end-to-end SFU workflow: upload, hire, DQ, export/import, dark mode', asyn
   await page.getByTestId('header-sales-input').setInputFiles(salesPath);
 
   // 3. Gauges start collapsed by default; expand to inspect Rep gauge card
-  const repCard = page.getByTitle('Click to focus Rep level in the tree');
+  const repCard = page
+    .getByTitle('Click to focus Rep level in the tree')
+    .filter({ hasText: 'Medical Rep' });
+  const repPill = page
+    .getByTitle('Click to focus Rep level in the tree')
+    .filter({ hasNotText: 'Medical Rep' });
   await expect(repCard).toBeHidden();
+  await expect(repPill).toBeVisible();
+  await expect(page.getByText('Click a gauge to focus that level')).toHaveCount(0);
   await page.getByRole('button', { name: 'Utilization (Active %) by Level' }).click();
+  await expect(repPill).toBeHidden();
   await expect(repCard).toBeVisible();
   await expect(repCard).toContainText('1 active');
   await expect(repCard).toContainText('1 vacant');
