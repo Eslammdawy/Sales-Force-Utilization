@@ -124,6 +124,7 @@ function OrgTreeInner() {
           lines: m.lines,
           isVacant: m.isVacant,
           isNewHire: m.isNewHire,
+          isFromSales: dataset?.positionsById[item.id]?.source === 'sales',
           targetValue: m.targetValue,
           salesValue: m.salesValue,
           achievementPct: m.achievementPct,
@@ -142,6 +143,7 @@ function OrgTreeInner() {
       };
     });
   }, [
+    dataset,
     layoutResult.nodes,
     metrics,
     focusedLevel,
