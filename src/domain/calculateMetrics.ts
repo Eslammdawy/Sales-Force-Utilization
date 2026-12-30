@@ -34,7 +34,6 @@ export interface DashboardMetricsResult {
 interface BrandAccum {
   targetValue: number;
   salesValue: number;
-  lastYearValue: number;
 }
 
 function finalizeBrands(map: Map<string, BrandAccum>): BrandAchievement[] {
@@ -44,7 +43,6 @@ function finalizeBrands(map: Map<string, BrandAccum>): BrandAchievement[] {
       brandName,
       targetValue: acc.targetValue,
       salesValue: acc.salesValue,
-      lastYearValue: acc.lastYearValue,
       achievementPct:
         acc.targetValue > 0 ? (acc.salesValue / acc.targetValue) * 100 : null,
     });
@@ -121,7 +119,6 @@ export function computeDashboardMetrics(
 
     let targetValue = 0;
     let salesValue = 0;
-    let lastYearValue = 0;
     let totalRepsBelow = 0;
     let vacantRepsBelow = 0;
     let totalPositionsBelow = 0;
@@ -133,17 +130,15 @@ export function computeDashboardMetrics(
       for (const row of salesRows) {
         targetValue += row.targetValue;
         salesValue += row.salesValue;
-        lastYearValue += row.lastYearValue;
 
         const brandKey = row.brandName || '(Unspecified)';
         let acc = brandMap.get(brandKey);
         if (!acc) {
-          acc = { targetValue: 0, salesValue: 0, lastYearValue: 0 };
+          acc = { targetValue: 0, salesValue: 0 };
           brandMap.set(brandKey, acc);
         }
         acc.targetValue += row.targetValue;
         acc.salesValue += row.salesValue;
-        acc.lastYearValue += row.lastYearValue;
       }
     } else {
       for (const childId of node.childIds) {
@@ -153,7 +148,6 @@ export function computeDashboardMetrics(
 
         targetValue += childMetrics.targetValue;
         salesValue += childMetrics.salesValue;
-        lastYearValue += childMetrics.lastYearValue;
 
         totalPositionsBelow += 1 + childMetrics.totalPositionsBelow;
         vacantPositionsBelow +=
@@ -172,12 +166,11 @@ export function computeDashboardMetrics(
           for (const [brandKey, childAcc] of childBrands.entries()) {
             let acc = brandMap.get(brandKey);
             if (!acc) {
-              acc = { targetValue: 0, salesValue: 0, lastYearValue: 0 };
+              acc = { targetValue: 0, salesValue: 0 };
               brandMap.set(brandKey, acc);
             }
             acc.targetValue += childAcc.targetValue;
             acc.salesValue += childAcc.salesValue;
-            acc.lastYearValue += childAcc.lastYearValue;
           }
         }
       }
@@ -197,7 +190,6 @@ export function computeDashboardMetrics(
       lines,
       targetValue,
       salesValue,
-      lastYearValue,
       achievementPct,
       achievementStatus:
         achievementPct !== null ? getAchievementStatus(achievementPct) : null,

@@ -98,7 +98,6 @@ test.beforeAll(() => {
       'ItemName',
       'TargetValue',
       'SalesValue',
-      'LastYearValue',
       'Date',
     ],
     [
@@ -112,7 +111,6 @@ test.beforeAll(() => {
       'AlphaTab',
       100000,
       120000,
-      90000,
       202611,
     ],
     [
@@ -126,7 +124,6 @@ test.beforeAll(() => {
       'BetaTab',
       50000,
       40000,
-      30000,
       202611,
     ],
     [
@@ -140,7 +137,6 @@ test.beforeAll(() => {
       'BetaTab',
       50000,
       40000,
-      30000,
       202611,
     ],
   ];

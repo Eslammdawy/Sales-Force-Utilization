@@ -592,7 +592,7 @@ export function buildOrgDataset(
       }
     }
 
-    // Ignore unmatched rows with zero Target and zero Sales (e.g. LY-only former reps)
+    // Ignore unmatched rows with zero Target and zero Sales (e.g. former reps with no current-period activity)
     if (!matchedRepId && row.targetValue === 0 && row.salesValue === 0) {
       continue;
     }
@@ -634,14 +634,12 @@ export function buildOrgDataset(
           rowCount: 0,
           targetValue: 0,
           salesValue: 0,
-          lastYearValue: 0,
         };
         unmatchedL4Map.set(groupName, summary);
       }
       summary.rowCount++;
       summary.targetValue += row.targetValue;
       summary.salesValue += row.salesValue;
-      summary.lastYearValue += row.lastYearValue;
     }
   }
 

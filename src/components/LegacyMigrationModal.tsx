@@ -145,7 +145,6 @@ export function LegacyMigrationModal() {
           ItemName: r.itemName,
           TargetValue: r.targetValue,
           SalesValue: r.salesValue,
-          LastYearValue: r.lastYearValue,
           Date: r.date,
         }));
         const wb = XLSX.utils.book_new();

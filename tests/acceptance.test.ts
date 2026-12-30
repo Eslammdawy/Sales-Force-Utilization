@@ -76,7 +76,7 @@ describe('SFU acceptance checks against real Data/ workbooks', () => {
     expect(byLevel.get('BUM')?.utilizationPct).toBeCloseTo(100.0, 1);
   });
 
-  it('matches target and sales totals, match percentages, and excludes Non_Promoted, Unknown/Others, and LY-only unmatched rows', () => {
+  it('matches target and sales totals, match percentages, and excludes Non_Promoted, Unknown/Others, and zero-value unmatched rows', () => {
     const dq = dataset.dataQuality;
 
     expect(Math.abs(dq.totalTargetValue - 109_898_000)).toBeLessThanOrEqual(5000);
@@ -96,7 +96,7 @@ describe('SFU acceptance checks against real Data/ workbooks', () => {
       expect(/unknown|others|dummy/i.test(pos.displayName)).toBe(false);
     }
 
-    // No excluded lines, Unknown/Others/Dummy names, or LY-only/all-zero rows in unmatchedSalesRows
+    // No excluded lines, Unknown/Others/Dummy names, or zero-value rows in unmatchedSalesRows
     for (const row of dq.unmatchedSalesRows) {
       expect(/non_promoted/i.test(row.lineName)).toBe(false);
       expect(/unknown|others|dummy/i.test(row.l1Name)).toBe(false);

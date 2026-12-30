@@ -33,7 +33,6 @@ const SALES_HEADERS = [
   'ItemName',
   'TargetValue',
   'SalesValue',
-  'LastYearValue',
   'Date',
 ];
 
@@ -53,8 +52,8 @@ function makeSampleSheets() {
 
   const sales = new FakeSheet('Sales', [
     SALES_HEADERS,
-    ['Alpha Active', 'L2', 'L3', 'L4A', 'E001', 'LineA', 'BrandX', 'Item 1', 1000, 1200, 900, 202611],
-    ['Alpha Active', 'L2', 'L3', 'L4A', 'E001', 'LineA', 'BrandX', 'Item 2', 500, -100, 400, 202611],
+    ['Alpha Active', 'L2', 'L3', 'L4A', 'E001', 'LineA', 'BrandX', 'Item 1', 1000, 1200, 202611],
+    ['Alpha Active', 'L2', 'L3', 'L4A', 'E001', 'LineA', 'BrandX', 'Item 2', 500, -100, 202611],
   ]);
 
   return { ff, sales };
@@ -478,7 +477,7 @@ describe('Apps Script backend (in-memory GAS runtime)', () => {
         'dm_1', 'DM One', 'dm_1', '', '', '', '', '', '', '', '',
       ],
     ]);
-    // New Sales schema without EmployeeCode / LineName / LastYearValue
+    // New Sales schema without EmployeeCode / LineName
     const sales = new FakeSheet('Sales', [
       ['Date', 'L1Name', 'L2Name', 'L3Name', 'L4Name', 'L5Name', 'L1PosName', 'L2PosName', 'BrandName', 'ItemName', 'TargetValue', 'SalesValue'],
       [202611, 'Cairo_Updated_A', 'DM One', 'AM One', 'LM One', 'BUM One', 'POS_MR_1', 'POS_DM_1', 'BrandA', 'Item1', 100, 120],

@@ -52,7 +52,6 @@ var SFU = {
     { key: 'itemName', header: 'ItemName', kind: 'text', required: true },
     { key: 'targetValue', header: 'TargetValue', kind: 'number', required: true },
     { key: 'salesValue', header: 'SalesValue', kind: 'number', required: true },
-    { key: 'lastYearValue', header: 'LastYearValue', kind: 'number', required: false },
     { key: 'date', header: 'Date', kind: 'month', required: true },
   ],
 

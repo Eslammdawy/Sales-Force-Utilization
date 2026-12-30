@@ -302,7 +302,6 @@ export function parseSalesBuffer(buffer: ArrayBuffer): ParseSalesResult {
   const iItemName = col('ItemName');
   const iTargetValue = col('TargetValue');
   const iSalesValue = col('SalesValue');
-  const iLastYearValue = optCol('LastYearValue');
   const iDate = col('Date');
 
   const rows: SalesRow[] = [];
@@ -333,7 +332,6 @@ export function parseSalesBuffer(buffer: ArrayBuffer): ParseSalesResult {
       itemName: cellToString(raw[iItemName]),
       targetValue: cellToNumber(raw[iTargetValue]),
       salesValue: cellToNumber(raw[iSalesValue]),
-      lastYearValue: iLastYearValue !== undefined ? cellToNumber(raw[iLastYearValue]) : 0,
       date,
     });
   }

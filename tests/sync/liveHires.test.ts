@@ -258,7 +258,7 @@ describe('liveHires domain logic', () => {
       rows: [
         {
           l1Name: 'Cairo_Vacant_C1', l1PosName: 'POS_1', l2Name: 'DM_Omar_L1', l3Name: 'AM', l4Name: 'LM', l5Name: 'BUM',
-          employeeCode: '', lineName: '', brandName: 'B', itemName: 'I', targetValue: 100, salesValue: 50, lastYearValue: 0, date: '202611',
+          employeeCode: '', lineName: '', brandName: 'B', itemName: 'I', targetValue: 100, salesValue: 50, date: '202611',
         },
       ],
     };

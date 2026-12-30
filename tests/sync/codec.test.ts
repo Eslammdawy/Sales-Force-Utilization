@@ -28,10 +28,10 @@ describe('snapshotCodec round-trip', () => {
     ]);
 
     const sales = new FakeSheet('Raw Data', [
-      ['L1Name', 'L2Name', 'L3Name', 'L4Name', 'EmployeeCode', 'LineName', 'BrandName', 'ItemName', 'TargetValue', 'SalesValue', 'LastYearValue', 'Date'],
-      ['Alpha One', 'DM One', 'AM One', 'LM One', 'E001', 'LineA', 'BrandA', 'Item Alpha', 1000, 1250.5, 900, 202611],
-      ['Unmatched', 'DM X', 'AM X', 'LM_Unmapped', 'E999', 'LineA', 'BrandB', 'Item Special', 200, -50, 100, 202611],
-      ['Dummy Rep', 'DM_Dummy', 'AM_Dummy', 'LM_Dummy', 'DUM1', 'LineA', 'BrandC', 'Item Dummy', 300, 400, 0, 202611],
+      ['L1Name', 'L2Name', 'L3Name', 'L4Name', 'EmployeeCode', 'LineName', 'BrandName', 'ItemName', 'TargetValue', 'SalesValue', 'Date'],
+      ['Alpha One', 'DM One', 'AM One', 'LM One', 'E001', 'LineA', 'BrandA', 'Item Alpha', 1000, 1250.5, 202611],
+      ['Unmatched', 'DM X', 'AM X', 'LM_Unmapped', 'E999', 'LineA', 'BrandB', 'Item Special', 200, -50, 202611],
+      ['Dummy Rep', 'DM_Dummy', 'AM_Dummy', 'LM_Dummy', 'DUM1', 'LineA', 'BrandC', 'Item Dummy', 300, 400, 202611],
     ]);
 
     const env = createGasEnv([ff, sales]);

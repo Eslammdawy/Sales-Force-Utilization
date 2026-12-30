@@ -448,20 +448,17 @@ function buildUnmatchedL4SheetRows(
       'Row Count',
       'Target Value',
       'Sales Value',
-      'Last Year Value',
       '% of Unmatched Sales',
     ],
   ];
   let totalRows = 0;
   let totalTarget = 0;
   let totalSales = 0;
-  let totalLy = 0;
 
   for (const item of report.unmatchedByL4) {
     totalRows += item.rowCount;
     totalTarget += item.targetValue;
     totalSales += item.salesValue;
-    totalLy += item.lastYearValue;
     const pct =
       report.unmatchedSalesValue !== 0
         ? (item.salesValue / report.unmatchedSalesValue) * 100
@@ -471,7 +468,6 @@ function buildUnmatchedL4SheetRows(
       item.rowCount,
       item.targetValue,
       item.salesValue,
-      item.lastYearValue,
       Number(pct.toFixed(2)),
     ]);
   }
@@ -481,7 +477,6 @@ function buildUnmatchedL4SheetRows(
     totalRows,
     totalTarget,
     totalSales,
-    totalLy,
     totalSales !== 0 ? 100 : 0,
   ]);
   return rows;
@@ -504,7 +499,6 @@ function buildUnmatchedRawSheetRows(
       'ItemName',
       'TargetValue',
       'SalesValue',
-      'LastYearValue',
       'Date',
     ],
   ];
@@ -522,7 +516,6 @@ function buildUnmatchedRawSheetRows(
       r.itemName,
       r.targetValue,
       r.salesValue,
-      r.lastYearValue,
       r.date,
     ]);
   }

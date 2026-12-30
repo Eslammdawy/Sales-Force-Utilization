@@ -39,17 +39,17 @@ describe('Excel vs Google Sheets sync parity', () => {
 
     const salesHeaders = [
       'L1Name', 'L2Name', 'L3Name', 'L4Name', 'EmployeeCode', 'LineName',
-      'BrandName', 'ItemName', 'TargetValue', 'SalesValue', 'LastYearValue', 'Date',
+      'BrandName', 'ItemName', 'TargetValue', 'SalesValue', 'Date',
     ];
     const salesRows: unknown[][] = [
       salesHeaders,
-      ['Rep Alpha', 'DM One', 'AM One', 'LM One', 1001, 'Line1', 'BrandX', 'Item 1', 1000, 1200, 900, new Date(2026, 10, 1)],
-      ['Rep Alpha', 'DM One', 'AM One', 'LM One', '1001', 'Line1', 'BrandX', 'Item 2', 500, -100, 400, 202611],
-      ['Ghost', 'L2G', 'L3G', 'LM_Unmapped', '9999', 'Line2', 'BrandY', 'Item Orphan', 300, 250, 200, 202611],
-      ['Dummy Rep', 'L2D', 'L3D', 'LM_Dummy', '9998', 'Line2', 'BrandY', 'Item Dummy', 300, 250, 200, 202611],
-      ['NP Ghost', 'L2G', 'L3G', 'LM_NP', '8888', 'Non_Promoted', 'BrandN', 'Item NP', 100, 200, 50, 202611],
-      ['Unknown_MR_Line1', 'L2G', 'L3G', 'LM_U', '1006', 'Line1', 'BrandU', 'Item U', 100, 50, 0, 202611],
-      ['Former Rep', 'L2G', 'L3G', 'LM_F', '7777', 'Line1', 'BrandF', 'Item F', 0, 0, 999, 202611],
+      ['Rep Alpha', 'DM One', 'AM One', 'LM One', 1001, 'Line1', 'BrandX', 'Item 1', 1000, 1200, new Date(2026, 10, 1)],
+      ['Rep Alpha', 'DM One', 'AM One', 'LM One', '1001', 'Line1', 'BrandX', 'Item 2', 500, -100, 202611],
+      ['Ghost', 'L2G', 'L3G', 'LM_Unmapped', '9999', 'Line2', 'BrandY', 'Item Orphan', 300, 250, 202611],
+      ['Dummy Rep', 'L2D', 'L3D', 'LM_Dummy', '9998', 'Line2', 'BrandY', 'Item Dummy', 300, 250, 202611],
+      ['NP Ghost', 'L2G', 'L3G', 'LM_NP', '8888', 'Non_Promoted', 'BrandN', 'Item NP', 100, 200, 202611],
+      ['Unknown_MR_Line1', 'L2G', 'L3G', 'LM_U', '1006', 'Line1', 'BrandU', 'Item U', 100, 50, 202611],
+      ['Former Rep', 'L2G', 'L3G', 'LM_F', '7777', 'Line1', 'BrandF', 'Item F', 0, 0, 202611],
     ];
 
     // 1. Excel path

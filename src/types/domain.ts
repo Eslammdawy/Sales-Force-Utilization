@@ -45,7 +45,6 @@ export interface SalesRow {
   itemName: string;
   targetValue: number;
   salesValue: number;
-  lastYearValue: number;
   date: string;
 }
 
@@ -103,7 +102,6 @@ export interface BrandAchievement {
   brandName: string;
   targetValue: number;
   salesValue: number;
-  lastYearValue: number;
   achievementPct: number | null;
 }
 
@@ -118,7 +116,6 @@ export interface ComputedNodeMetrics {
   lines: string[]; // filtered lines covered by this node
   targetValue: number;
   salesValue: number;
-  lastYearValue: number;
   achievementPct: number | null;
   achievementStatus: 'red' | 'green' | null;
   totalRepsBelow: number;
@@ -152,7 +149,6 @@ export interface UnmatchedL4Summary {
   rowCount: number;
   targetValue: number;
   salesValue: number;
-  lastYearValue: number;
 }
 
 export interface RepNoSalesEntry {

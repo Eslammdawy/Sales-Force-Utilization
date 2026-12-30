@@ -138,7 +138,6 @@ function makeSampleDataset() {
         itemName: 'Item1',
         targetValue: 100000,
         salesValue: 120000,
-        lastYearValue: 90000,
         date: '202611',
       },
       {
@@ -152,7 +151,6 @@ function makeSampleDataset() {
         itemName: 'ItemZ',
         targetValue: 50000,
         salesValue: 40000,
-        lastYearValue: 30000,
         date: '202611',
       },
       {
@@ -166,7 +164,6 @@ function makeSampleDataset() {
         itemName: 'ItemW',
         targetValue: 50000,
         salesValue: 40000,
-        lastYearValue: 30000,
         date: '202611',
       },
       {
@@ -180,7 +177,6 @@ function makeSampleDataset() {
         itemName: 'ItemY',
         targetValue: 10000,
         salesValue: 15000,
-        lastYearValue: 12000,
         date: '202611',
       },
     ],
@@ -301,6 +297,13 @@ describe('Phase 5 Excel export & import', () => {
     const totalRow = l4Rows.find((r) => r['Group (L4 / Fallback)'] === 'TOTAL')!;
     expect(totalRow['Row Count']).toBe(2);
     expect(totalRow['Sales Value']).toBe(55000);
+    expect('Last Year Value' in totalRow).toBe(false);
+
+    const unmatchedRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(
+      unmatchedWb.Sheets['Unmatched Rows']!,
+    );
+    expect(unmatchedRows).toHaveLength(2);
+    expect('LastYearValue' in unmatchedRows[0]!).toBe(false);
 
     const fullWb = buildFullDataQualityWorkbook(dataset.dataQuality);
     expect(fullWb.SheetNames).toEqual([

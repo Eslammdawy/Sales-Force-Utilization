@@ -64,7 +64,6 @@ export interface SnapshotV1 {
       itemName: number[];
       targetValue: number[];
       salesValue: number[];
-      lastYearValue?: number[];
       date: number[];
     };
   } | null;
@@ -163,7 +162,6 @@ export function decodeSnapshotObject(snap: SnapshotV1): DecodedSnapshot {
         itemName: str(sc.itemName, i),
         targetValue: sc.targetValue[i] ?? 0,
         salesValue: sc.salesValue[i] ?? 0,
-        lastYearValue: sc.lastYearValue ? (sc.lastYearValue[i] ?? 0) : 0,
         date: str(sc.date, i),
       };
     }
