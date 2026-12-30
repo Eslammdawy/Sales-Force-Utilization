@@ -18,6 +18,7 @@ import { cn } from '../utils/formatters.ts';
 import { DataManagerPopover } from './DataManagerPopover.tsx';
 import { LineMultiSelect } from './LineMultiSelect.tsx';
 import { SearchAutocomplete } from './SearchAutocomplete.tsx';
+import { SyncStatusControls } from './SyncStatusControls.tsx';
 
 export function Header() {
   const structureInputRef = useRef<HTMLInputElement | null>(null);
@@ -413,6 +414,8 @@ export function Header() {
               );
             })}
           </div>
+
+          <SyncStatusControls />
 
           {/* Search autocomplete pushed right */}
           <div className="flex-1 flex justify-end min-w-[200px]">

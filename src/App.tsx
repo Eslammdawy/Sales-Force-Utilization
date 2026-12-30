@@ -11,7 +11,6 @@ import { LocalHiresDrawer } from './components/LocalHiresDrawer.tsx';
 import { OrgTreeCanvas } from './components/OrgTreeCanvas.tsx';
 import { PositionDetailModal } from './components/PositionDetailModal.tsx';
 import { PreviewBanner } from './components/PreviewBanner.tsx';
-import { SyncStatusBar } from './components/SyncStatusBar.tsx';
 import { UploadConfirmModal } from './components/UploadConfirmModal.tsx';
 import { UtilizationGaugeRow } from './components/UtilizationGaugeRow.tsx';
 import { useSfuStore } from './store/sfuStore.ts';
@@ -88,7 +87,6 @@ export default function App() {
   return (
     <div className="h-screen min-h-[640px] flex flex-col overflow-x-hidden overflow-y-auto bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <Header />
-      <SyncStatusBar />
       <PreviewBanner />
 
       {error && (

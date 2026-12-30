@@ -112,7 +112,7 @@ export function AccessKeyGate() {
 
         <p className="mt-4 text-[10.5px] text-slate-500 dark:text-slate-400 leading-snug">
           Salaries are never cached in browser storage (IndexedDB). You can
-          remove this key anytime with &ldquo;Forget key&rdquo;.
+          remove this key anytime via the role menu (&ldquo;Forget key&rdquo;).
         </p>
       </div>
     </div>
