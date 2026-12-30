@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { buildOrgDataset } from '../src/domain/buildOrgAndJoin.ts';
 import { computeDashboardMetrics } from '../src/domain/calculateMetrics.ts';
 import {
@@ -20,14 +20,21 @@ const SALES_PATH = path.join(
   'nov26 Sales_Achievement - Team Sales Achievements Per Item639340706767822473.xlsx',
 );
 
-describe('SFU acceptance checks against real Data/ workbooks', () => {
-  const ffResult = parseFFAllocationBuffer(readArrayBuffer(FF_PATH));
-  const salesResult = parseSalesBuffer(readArrayBuffer(SALES_PATH));
-  const dataset = buildOrgDataset(ffResult, salesResult, {
-    allocationFileName: path.basename(FF_PATH),
-    salesFileName: path.basename(SALES_PATH),
+const hasRealData = fs.existsSync(FF_PATH) && fs.existsSync(SALES_PATH);
+
+describe.skipIf(!hasRealData)('SFU acceptance checks against real Data/ workbooks', () => {
+  let dataset: ReturnType<typeof buildOrgDataset>;
+  let metrics: ReturnType<typeof computeDashboardMetrics>;
+
+  beforeAll(() => {
+    const ffResult = parseFFAllocationBuffer(readArrayBuffer(FF_PATH));
+    const salesResult = parseSalesBuffer(readArrayBuffer(SALES_PATH));
+    dataset = buildOrgDataset(ffResult, salesResult, {
+      allocationFileName: path.basename(FF_PATH),
+      salesFileName: path.basename(SALES_PATH),
+    });
+    metrics = computeDashboardMetrics(dataset, [], {});
   });
-  const metrics = computeDashboardMetrics(dataset, [], {});
 
   it('keeps exactly 10,129 FFAllocation rows after filtering', () => {
     expect(dataset.dataQuality.keptAllocationRowCount).toBe(10129);

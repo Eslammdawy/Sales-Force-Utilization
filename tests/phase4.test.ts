@@ -67,6 +67,13 @@ function makeFF(rows: AllocationRow[]): ParseFFResult {
   };
 }
 
+const REAL_FF_PATH = path.resolve(
+  process.cwd(),
+  'Data',
+  '12 Dec_FFAllocation.xlsx',
+);
+const hasRealFF = fs.existsSync(REAL_FF_PATH);
+
 describe('Phase 4 Hire schemas and parsing', () => {
   it('validates and parses HireFormSchema including comma-formatted salaries', () => {
     const ok = HireFormSchema.safeParse({
@@ -277,13 +284,10 @@ describe('Phase 4 collectNodeBricks helper', () => {
     expect(dmBricksLineA.rows.every((r) => r.line === 'Line A')).toBe(true);
   });
 
-  it('rolls up all 10,129 brick rows across real BUMs and keeps Share values in 0..1 scale', () => {
-    const ffPath = path.resolve(
-      process.cwd(),
-      'Data',
-      '12 Dec_FFAllocation.xlsx',
-    );
-    const ffResult = parseFFAllocationBuffer(readArrayBuffer(ffPath));
+  it.skipIf(!hasRealFF)(
+    'rolls up all 10,129 brick rows across real BUMs and keeps Share values in 0..1 scale',
+    () => {
+      const ffResult = parseFFAllocationBuffer(readArrayBuffer(REAL_FF_PATH));
     const dataset = buildOrgDataset(ffResult, null);
     const metrics = computeDashboardMetrics(dataset, [], {});
 

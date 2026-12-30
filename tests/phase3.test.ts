@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { buildOrgDataset } from '../src/domain/buildOrgAndJoin.ts';
 import { computeDashboardMetrics } from '../src/domain/calculateMetrics.ts';
 import {
@@ -140,104 +140,112 @@ describe('Hybrid TB tree layout and vacancy filtering', () => {
     DATA_DIR,
     'nov26 Sales_Achievement - Team Sales Achievements Per Item639340706767822473.xlsx',
   );
+  const hasRealData = fs.existsSync(FF_PATH) && fs.existsSync(SALES_PATH);
 
-  const ffResult = parseFFAllocationBuffer(readArrayBuffer(FF_PATH));
-  const salesResult = parseSalesBuffer(readArrayBuffer(SALES_PATH));
-  const dataset = buildOrgDataset(ffResult, salesResult);
-  const metrics = computeDashboardMetrics(dataset, [], {});
+  describe.skipIf(!hasRealData)('against real Data/ workbooks', () => {
+    let dataset: ReturnType<typeof buildOrgDataset>;
+    let metrics: ReturnType<typeof computeDashboardMetrics>;
 
-  it('starts collapsed with 9 BUMs in a multi-row grid and 0 edges', () => {
-    const layout = buildHybridTreeLayout({
-      dataset,
-      nodeMetricsById: metrics.nodeMetricsById,
-      includedNodeIds: metrics.includedNodeIds,
-      expandedIds: new Set(),
-      vacanciesOnly: false,
-      rootGridColumns: 4,
+    beforeAll(() => {
+      const ffResult = parseFFAllocationBuffer(readArrayBuffer(FF_PATH));
+      const salesResult = parseSalesBuffer(readArrayBuffer(SALES_PATH));
+      dataset = buildOrgDataset(ffResult, salesResult);
+      metrics = computeDashboardMetrics(dataset, [], {});
     });
 
-    expect(layout.nodes).toHaveLength(9);
-    expect(layout.edges).toHaveLength(0);
-    expect(layout.isRootGrid).toBe(true);
-    expect(layout.nodes.every((n) => !n.isRep)).toBe(true);
+    it('starts collapsed with 9 BUMs in a multi-row grid and 0 edges', () => {
+      const layout = buildHybridTreeLayout({
+        dataset,
+        nodeMetricsById: metrics.nodeMetricsById,
+        includedNodeIds: metrics.includedNodeIds,
+        expandedIds: new Set(),
+        vacanciesOnly: false,
+        rootGridColumns: 4,
+      });
 
-    // Multi-row grid (9 nodes across 4 columns => 3 rows) with zero overlaps
-    const distinctRows = new Set(layout.nodes.map((n) => n.position.y));
-    expect(distinctRows.size).toBe(3);
-    for (let i = 0; i < layout.nodes.length; i++) {
-      for (let j = i + 1; j < layout.nodes.length; j++) {
-        expect(boxesOverlap(layout.nodes[i]!, layout.nodes[j]!)).toBe(false);
+      expect(layout.nodes).toHaveLength(9);
+      expect(layout.edges).toHaveLength(0);
+      expect(layout.isRootGrid).toBe(true);
+      expect(layout.nodes.every((n) => !n.isRep)).toBe(true);
+
+      // Multi-row grid (9 nodes across 4 columns => 3 rows) with zero overlaps
+      const distinctRows = new Set(layout.nodes.map((n) => n.position.y));
+      expect(distinctRows.size).toBe(3);
+      for (let i = 0; i < layout.nodes.length; i++) {
+        for (let j = i + 1; j < layout.nodes.length; j++) {
+          expect(boxesOverlap(layout.nodes[i]!, layout.nodes[j]!)).toBe(false);
+        }
       }
-    }
-  });
-
-  it('expands accurately to each requested OrgLevel', () => {
-    const dmExpanded = new Set(
-      getExpandedIdsForLevel(dataset, metrics.includedNodeIds, 'DM'),
-    );
-    const dmLayout = buildHybridTreeLayout({
-      dataset,
-      nodeMetricsById: metrics.nodeMetricsById,
-      includedNodeIds: metrics.includedNodeIds,
-      expandedIds: dmExpanded,
-      vacanciesOnly: false,
-    });
-    // 9 BUM + 13 LM + 30 AM + 104 DM = 156 manager positions
-    expect(dmLayout.isRootGrid).toBe(false);
-    expect(dmLayout.nodes).toHaveLength(156);
-    expect(dmLayout.nodes.every((n) => !n.isRep)).toBe(true);
-
-    const repExpanded = new Set(
-      getExpandedIdsForLevel(dataset, metrics.includedNodeIds, 'Rep'),
-    );
-    const repLayout = buildHybridTreeLayout({
-      dataset,
-      nodeMetricsById: metrics.nodeMetricsById,
-      includedNodeIds: metrics.includedNodeIds,
-      expandedIds: repExpanded,
-      vacanciesOnly: false,
-    });
-    // 156 managers + 583 reps = 739 total positions
-    expect(repLayout.nodes).toHaveLength(739);
-  });
-
-  it('stacks Reps vertically beneath their DM with zero overlap across all 739 nodes', () => {
-    const allExpanded = new Set(
-      getAllExpandableIds(dataset, metrics.includedNodeIds, null),
-    );
-    const layout = buildHybridTreeLayout({
-      dataset,
-      nodeMetricsById: metrics.nodeMetricsById,
-      includedNodeIds: metrics.includedNodeIds,
-      expandedIds: allExpanded,
-      vacanciesOnly: false,
     });
 
-    expect(layout.nodes).toHaveLength(739);
+    it('expands accurately to each requested OrgLevel', () => {
+      const dmExpanded = new Set(
+        getExpandedIdsForLevel(dataset, metrics.includedNodeIds, 'DM'),
+      );
+      const dmLayout = buildHybridTreeLayout({
+        dataset,
+        nodeMetricsById: metrics.nodeMetricsById,
+        includedNodeIds: metrics.includedNodeIds,
+        expandedIds: dmExpanded,
+        vacanciesOnly: false,
+      });
+      // 9 BUM + 13 LM + 30 AM + 104 DM = 156 manager positions
+      expect(dmLayout.isRootGrid).toBe(false);
+      expect(dmLayout.nodes).toHaveLength(156);
+      expect(dmLayout.nodes.every((n) => !n.isRep)).toBe(true);
 
-    // Check zero pairwise bounding-box overlap across all 739 nodes
-    for (let i = 0; i < layout.nodes.length; i++) {
-      const a = layout.nodes[i]!;
-      for (let j = i + 1; j < layout.nodes.length; j++) {
-        const b = layout.nodes[j]!;
-        expect(
-          boxesOverlap(a, b),
-          `Overlap detected between ${a.id} and ${b.id}`,
-        ).toBe(false);
+      const repExpanded = new Set(
+        getExpandedIdsForLevel(dataset, metrics.includedNodeIds, 'Rep'),
+      );
+      const repLayout = buildHybridTreeLayout({
+        dataset,
+        nodeMetricsById: metrics.nodeMetricsById,
+        includedNodeIds: metrics.includedNodeIds,
+        expandedIds: repExpanded,
+        vacanciesOnly: false,
+      });
+      // 156 managers + 583 reps = 739 total positions
+      expect(repLayout.nodes).toHaveLength(739);
+    });
+
+    it('stacks Reps vertically beneath their DM with zero overlap across all 739 nodes', () => {
+      const allExpanded = new Set(
+        getAllExpandableIds(dataset, metrics.includedNodeIds, null),
+      );
+      const layout = buildHybridTreeLayout({
+        dataset,
+        nodeMetricsById: metrics.nodeMetricsById,
+        includedNodeIds: metrics.includedNodeIds,
+        expandedIds: allExpanded,
+        vacanciesOnly: false,
+      });
+
+      expect(layout.nodes).toHaveLength(739);
+
+      // Check zero pairwise bounding-box overlap across all 739 nodes
+      for (let i = 0; i < layout.nodes.length; i++) {
+        const a = layout.nodes[i]!;
+        for (let j = i + 1; j < layout.nodes.length; j++) {
+          const b = layout.nodes[j]!;
+          expect(
+            boxesOverlap(a, b),
+            `Overlap detected between ${a.id} and ${b.id}`,
+          ).toBe(false);
+        }
       }
-    }
 
-    // Check every Rep is positioned strictly below its DM with consistent vertical stacking
-    const byId = new Map(layout.nodes.map((n) => [n.id, n]));
-    for (const node of layout.nodes) {
-      if (!node.isRep) continue;
-      const parentId = dataset.positionsById[node.id]?.parentId;
-      expect(parentId).toBeTruthy();
-      const dm = parentId ? byId.get(parentId) : undefined;
-      expect(dm).toBeDefined();
-      expect(node.position.x).toBeGreaterThanOrEqual(dm!.position.x);
-      expect(node.position.y).toBeGreaterThan(dm!.position.y + dm!.height);
-    }
+      // Check every Rep is positioned strictly below its DM with consistent vertical stacking
+      const byId = new Map(layout.nodes.map((n) => [n.id, n]));
+      for (const node of layout.nodes) {
+        if (!node.isRep) continue;
+        const parentId = dataset.positionsById[node.id]?.parentId;
+        expect(parentId).toBeTruthy();
+        const dm = parentId ? byId.get(parentId) : undefined;
+        expect(dm).toBeDefined();
+        expect(node.position.x).toBeGreaterThanOrEqual(dm!.position.x);
+        expect(node.position.y).toBeGreaterThan(dm!.position.y + dm!.height);
+      }
+    });
   });
 
   it('filters out all-active branches in vacanciesOnly mode without altering utilization gauges', () => {
