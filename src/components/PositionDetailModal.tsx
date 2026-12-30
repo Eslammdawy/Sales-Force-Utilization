@@ -382,7 +382,7 @@ export function PositionDetailModal() {
                 <h3 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-2">
                   Sales Achievement
                 </h3>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
                     <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
                       Target
@@ -397,14 +397,6 @@ export function PositionDetailModal() {
                     </p>
                     <p className="mt-1 text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums">
                       {formatExactEgp(nodeMetric.salesValue)}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
-                    <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
-                      Last Year
-                    </p>
-                    <p className="mt-1 text-sm font-bold text-slate-700 dark:text-slate-300 tabular-nums">
-                      {formatExactEgp(nodeMetric.lastYearValue)}
                     </p>
                   </div>
                   <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
