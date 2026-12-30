@@ -1060,7 +1060,6 @@ export function PositionDetailModal() {
                           <th className="px-3.5 py-2">Brand</th>
                           <th className="px-3 py-2 text-right">Target</th>
                           <th className="px-3 py-2 text-right">Sales</th>
-                          <th className="px-3 py-2 text-right">Last Year</th>
                           <th className="px-3.5 py-2 text-right">
                             Achievement %
                           </th>
@@ -1087,9 +1086,6 @@ export function PositionDetailModal() {
                               </td>
                               <td className="px-3 py-2 text-right font-semibold text-slate-900 dark:text-slate-100">
                                 {formatExactEgp(brand.salesValue)}
-                              </td>
-                              <td className="px-3 py-2 text-right text-slate-500 dark:text-slate-400">
-                                {formatExactEgp(brand.lastYearValue)}
                               </td>
                               <td className="px-3.5 py-2 text-right">
                                 {brand.achievementPct === null ? (
@@ -1123,9 +1119,6 @@ export function PositionDetailModal() {
                           </td>
                           <td className="px-3 py-2.5 text-right">
                             {formatExactEgp(nodeMetric.salesValue)}
-                          </td>
-                          <td className="px-3 py-2.5 text-right text-slate-600 dark:text-slate-300">
-                            {formatExactEgp(nodeMetric.lastYearValue)}
                           </td>
                           <td className="px-3.5 py-2.5 text-right">
                             <span
