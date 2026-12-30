@@ -287,16 +287,6 @@ function findTargetRows_(ctx, targetNorm, level) {
   return { repRows: repRows, subRows: subRows, ownRows: ownRows };
 }
 
-function tryRebuildCachesSafe_(ss) {
-  try {
-    var res = rebuildCachesForCurrentVersion_(ss);
-    return Boolean(res && res.ok);
-  } catch (e) {
-    console.warn('Post-write cache rebuild failed: ' + (e && e.message ? e.message : e));
-    return false;
-  }
-}
-
 function handleSaveHire_(ss, params) {
   var timeZone = ss.getSpreadsheetTimeZone();
   var rawUsername = params && params.positionUsername;
@@ -321,9 +311,11 @@ function handleSaveHire_(ss, params) {
     throw apiError('SERVER_ERROR', 'Could not acquire write lock. Please retry.');
   }
 
+  var previousVersion;
   var newVersion;
   var hireRaw;
   var rowsWritten = 0;
+  var writtenHiringDateText = '';
 
   try {
     var ctx = getFFWriteContext_(ss);
@@ -355,6 +347,7 @@ function handleSaveHire_(ss, params) {
 
     var expectedLoose = looseName(expectedCurrentName);
     var writtenHiringDate = buildHiringDateValue_(hiringDate, cHiringDate);
+    writtenHiringDateText = cellToString(writtenHiringDate, 'day', ctx.timeZone);
 
     var previousName = '';
     var previousHiringDate = '';
@@ -473,6 +466,7 @@ function handleSaveHire_(ss, params) {
     };
     appendHireRow_(ss, record);
     SpreadsheetApp.flush();
+    previousVersion = getDataVersion_();
     newVersion = bumpDataVersion_();
 
     hireRaw = {
@@ -497,12 +491,13 @@ function handleSaveHire_(ss, params) {
     lock.releaseLock();
   }
 
-  var cacheRebuilt = tryRebuildCachesSafe_(ss);
   return {
     hire: serializeHireRow_(hireRaw, true),
+    previousVersion: previousVersion,
     version: newVersion,
-    cacheRebuilt: cacheRebuilt,
+    cacheRebuilt: false,
     rowsWritten: rowsWritten,
+    writtenHiringDateText: writtenHiringDateText,
   };
 }
 
@@ -517,8 +512,13 @@ function handleRemoveHire_(ss, params) {
     throw apiError('SERVER_ERROR', 'Could not acquire write lock. Please retry.');
   }
 
+  var previousVersion;
   var newVersion;
   var updatedHireRaw;
+  var restoredNameText = '';
+  var restoredHiringDateText = '';
+  var restoredOwnNameText = '';
+  var restoredOwnHiringDateText = '';
 
   try {
     var all = readAllHiresRaw_(ss);
@@ -539,6 +539,14 @@ function handleRemoveHire_(ss, params) {
     var ctx = getFFWriteContext_(ss);
     var level = found.level;
     var targetNorm = found.positionUsername;
+    var prevNameVal = decodeTyped(found.previousNameRaw);
+    var prevDateVal = decodeTyped(found.previousHiringDateRaw);
+    var prevOwnNameVal = decodeTyped(found.previousOwnNameRaw);
+    var prevOwnDateVal = decodeTyped(found.previousOwnHiringDateRaw);
+    restoredNameText = cellToString(prevNameVal, 'text', ctx.timeZone);
+    restoredHiringDateText = isEmptyCell_(prevDateVal) ? '' : cellToString(prevDateVal, 'day', ctx.timeZone);
+    restoredOwnNameText = cellToString(prevOwnNameVal, 'text', ctx.timeZone);
+    restoredOwnHiringDateText = isEmptyCell_(prevOwnDateVal) ? '' : cellToString(prevOwnDateVal, 'day', ctx.timeZone);
     var targets = findTargetRows_(ctx, targetNorm, level);
     var cEmp1Name = ctx.cols[ctx.colMap.Emp1Name];
     var cEmp2Name = ctx.cols[ctx.colMap.Emp2Name];
@@ -644,6 +652,7 @@ function handleRemoveHire_(ss, params) {
     var now = new Date().toISOString();
     updateHireStatus_(ss, found.rowNumber, 'removed', now);
     SpreadsheetApp.flush();
+    previousVersion = getDataVersion_();
     newVersion = bumpDataVersion_();
 
     updatedHireRaw = Object.assign({}, found, { status: 'removed', updatedAt: now });
@@ -651,11 +660,15 @@ function handleRemoveHire_(ss, params) {
     lock.releaseLock();
   }
 
-  var cacheRebuilt = tryRebuildCachesSafe_(ss);
   return {
     hire: serializeHireRow_(updatedHireRaw, true),
+    previousVersion: previousVersion,
     version: newVersion,
-    cacheRebuilt: cacheRebuilt,
+    cacheRebuilt: false,
+    restoredNameText: restoredNameText,
+    restoredHiringDateText: restoredHiringDateText,
+    restoredOwnNameText: restoredOwnNameText,
+    restoredOwnHiringDateText: restoredOwnHiringDateText,
   };
 }
 

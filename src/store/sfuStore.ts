@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { IGNORED_EMPLOYEE_NAME_PATTERN } from '../config/sfuConfig.ts';
 import {
   buildOrgDataset,
   normalizeKey,
@@ -10,6 +11,9 @@ import {
 } from '../domain/calculateMetrics.ts';
 import {
   detectLiveHireConflicts,
+  looseName,
+  patchLiveSnapshotForHire,
+  patchLiveSnapshotForRemove,
   type LiveHireConflict,
 } from '../domain/liveHires.ts';
 import {
@@ -385,6 +389,74 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
     };
   };
 
+  const applyPatchedLiveSnapshot = async (
+    nextFf: ParseFFResult,
+    nextDmOwn: Record<string, DmOwnEntry>,
+    nextRemoteHires: RemoteHireRow[],
+    nextVersion: string,
+  ) => {
+    const state = get();
+    const now = new Date().toISOString();
+    const nextLiveDataset = buildOrgDataset(nextFf, state.liveSalesResult, {
+      allocationFileName: 'Google Sheets (FFAllocation)',
+      salesFileName: state.liveSalesResult ? 'Google Sheets (Sales)' : null,
+      loadedAt: now,
+    });
+
+    await sfuRepository.saveLiveCache({
+      version: nextVersion,
+      allocationMonth: nextFf.allocationMonth,
+      salesMonth: state.liveSalesResult?.salesMonth ?? null,
+      syncedAt: now,
+      ffResult: nextFf,
+      salesResult: state.liveSalesResult,
+      dmOwn: nextDmOwn,
+    });
+
+    const currentState = get();
+    const activeDataset =
+      currentState.viewMode === 'preview'
+        ? currentState.dataset
+        : nextLiveDataset;
+    const nextLines = activeDataset
+      ? currentState.selectedLines.filter((l) =>
+          activeDataset.availableLines.includes(l),
+        )
+      : [];
+    const computed = recomputeLiveView(
+      activeDataset,
+      nextDmOwn,
+      nextRemoteHires,
+      nextLines,
+      currentState.viewMode,
+    );
+
+    set((prev) => ({
+      syncStatus: 'synced',
+      syncVersion: nextVersion,
+      lastSyncedAt: now,
+      syncError: null,
+      liveFfResult: nextFf,
+      liveDmOwn: nextDmOwn,
+      liveDataset: nextLiveDataset,
+      remoteHires: nextRemoteHires,
+      liveHireConflicts: computed.liveHireConflicts,
+      ...(prev.viewMode === 'live'
+        ? {
+            dataset: nextLiveDataset,
+            resolvedPair: computed.pair,
+            hiresByUsername: computed.hiresByUsername,
+            metrics: computed.metrics,
+            selectedLines: nextLines,
+            conflictModalOpen:
+              computed.liveHireConflicts.length === 0
+                ? false
+                : prev.conflictModalOpen,
+          }
+        : {}),
+    }));
+  };
+
   return {
   isHydrating: true,
   isUploading: false,
@@ -733,18 +805,57 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
     set({ isSavingHire: true, error: null });
     try {
       const res = await sheetsApi.saveHire(accessKey, req);
-      // Confirm succeeded — refresh snapshot + hires from server
-      await get().syncFromSheets({ force: false });
+      const state = get();
+      const canPatch =
+        Boolean(res.previousVersion) &&
+        state.syncVersion === res.previousVersion &&
+        Boolean(state.liveFfResult) &&
+        !IGNORED_EMPLOYEE_NAME_PATTERN.test(res.hire.sheetName);
+
+      if (canPatch) {
+        const patched = patchLiveSnapshotForHire(
+          state.liveFfResult!,
+          state.liveDmOwn,
+          res.hire,
+          res.writtenHiringDateText,
+        );
+        const nextRemoteHires = [
+          ...state.remoteHires.filter((h) => h.hireId !== res.hire.hireId),
+          res.hire,
+        ];
+        await applyPatchedLiveSnapshot(
+          patched.ffResult,
+          patched.dmOwn,
+          nextRemoteHires,
+          res.version,
+        );
+      } else {
+        await get().syncFromSheets({ force: false });
+      }
       return res.hire;
     } catch (err) {
       if (err instanceof ApiError && err.code === 'UNAUTHORIZED') {
         await handleUnauthorized(err.message);
       } else if (err instanceof ApiError && err.isTimeout) {
-        // Save may have completed server-side — refresh hires before allowing retry
-        await get().refreshRemoteHires();
+        // Save may have completed server-side — sync both snapshot and hires
+        await get().syncFromSheets({ force: false });
+        const after = get();
+        const targetKey = normalizeKey(req.positionUsername);
+        const confirmedHire =
+          after.syncStatus === 'synced' && after.hiresByUsername[targetKey]
+            ? after.remoteHires.find(
+                (h) =>
+                  normalizeKey(h.positionUsername) === targetKey &&
+                  h.status === 'active' &&
+                  looseName(h.sheetName) === looseName(req.newName),
+              )
+            : undefined;
+        if (confirmedHire) {
+          return confirmedHire;
+        }
         throw new ApiError(
           'TIMEOUT',
-          'Save timed out. We refreshed hires from the sheet — please check whether the hire was saved before retrying.',
+          'Save timed out. We synced with Google Sheets — please check whether the hire was saved before retrying.',
           { isTimeout: true },
         );
       }
@@ -764,13 +875,50 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
     }
     set({ isSavingHire: true, error: null });
     try {
-      await sheetsApi.removeHire(accessKey, hireId);
-      await get().syncFromSheets({ force: false });
+      const res = await sheetsApi.removeHire(accessKey, hireId);
+      const state = get();
+      const canPatch =
+        Boolean(res.previousVersion) &&
+        state.syncVersion === res.previousVersion &&
+        Boolean(state.liveFfResult) &&
+        res.restoredNameText !== undefined &&
+        !IGNORED_EMPLOYEE_NAME_PATTERN.test(res.restoredNameText);
+
+      if (canPatch) {
+        const patched = patchLiveSnapshotForRemove(
+          state.liveFfResult!,
+          state.liveDmOwn,
+          res.hire,
+          {
+            nameText: res.restoredNameText!,
+            hiringDateText: res.restoredHiringDateText ?? '',
+            ownNameText: res.restoredOwnNameText ?? '',
+            ownHiringDateText: res.restoredOwnHiringDateText ?? '',
+          },
+        );
+        const nextRemoteHires = state.remoteHires.map((h) =>
+          h.hireId === res.hire.hireId ? res.hire : h,
+        );
+        await applyPatchedLiveSnapshot(
+          patched.ffResult,
+          patched.dmOwn,
+          nextRemoteHires,
+          res.version,
+        );
+      } else {
+        await get().syncFromSheets({ force: false });
+      }
     } catch (err) {
       if (err instanceof ApiError && err.code === 'UNAUTHORIZED') {
         await handleUnauthorized(err.message);
       } else if (err instanceof ApiError && err.isTimeout) {
-        await get().refreshRemoteHires();
+        await get().syncFromSheets({ force: false });
+        if (
+          get().syncStatus === 'synced' &&
+          get().remoteHires.some((h) => h.hireId === hireId && h.status === 'removed')
+        ) {
+          return;
+        }
       }
       throw err;
     } finally {

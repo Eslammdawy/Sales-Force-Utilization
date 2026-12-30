@@ -96,15 +96,22 @@ export interface SaveHireRequest {
 
 export interface SaveHireResponse {
   hire: RemoteHireRow;
+  previousVersion?: string;
   version: string;
   cacheRebuilt: boolean;
   rowsWritten: number;
+  writtenHiringDateText?: string;
 }
 
 export interface RemoveHireResponse {
   hire: RemoteHireRow;
+  previousVersion?: string;
   version: string;
   cacheRebuilt: boolean;
+  restoredNameText?: string;
+  restoredHiringDateText?: string;
+  restoredOwnNameText?: string;
+  restoredOwnHiringDateText?: string;
 }
 
 export interface CloseHireResponse {
@@ -114,11 +121,11 @@ export interface CloseHireResponse {
 
 const TIMEOUTS_MS = {
   version: 15_000,
-  snapshot: 60_000,
+  snapshot: 90_000,
   hires: 30_000,
-  saveHire: 30_000,
-  removeHire: 30_000,
-  closeHire: 30_000,
+  saveHire: 90_000,
+  removeHire: 90_000,
+  closeHire: 45_000,
 } as const;
 
 type ApiAction = keyof typeof TIMEOUTS_MS;

@@ -409,4 +409,56 @@ describe('Apps Script backend (in-memory GAS runtime)', () => {
     expect(closed.data.hire.status).toBe('closed');
     expect(ff.data[2]![8]).toBe('Manually Edited Name');
   });
+
+  it('skips full snapshot rebuild on saveHire and removeHire and returns patch metadata', () => {
+    const { ff, sales } = makeSampleSheets();
+    const env = createGasEnv([ff, sales]);
+    const { ownerKey } = setupAuth(env);
+
+    // Seed initial snapshot
+    const initialSnap = env.post({ action: 'snapshot', key: ownerKey });
+    expect(initialSnap.ok).toBe(true);
+    const salesReadsBeforeSave = sales.readCount;
+
+    // saveHire must NOT read Sales sheet and must return previousVersion + writtenHiringDateText
+    const saved = env.post({
+      action: 'saveHire',
+      key: ownerKey,
+      positionUsername: 'dm_north',
+      level: 'DM',
+      expectedCurrentName: 'North_Vacant_DM',
+      newName: 'North_Omar DM_LineA',
+      hiringDate: '2026-10-15',
+      salary: 45000,
+      yearsOfExperience: 10,
+    });
+    expect(saved.ok).toBe(true);
+    expect(sales.readCount).toBe(salesReadsBeforeSave);
+    expect(saved.data.cacheRebuilt).toBe(false);
+    expect(saved.data.previousVersion).toBe(initialSnap.data.version);
+    expect(saved.data.version).not.toBe(saved.data.previousVersion);
+    expect(saved.data.writtenHiringDateText).toBe('20261015');
+
+    // removeHire must NOT read Sales sheet and must return previousVersion + restored text fields
+    const removed = env.post({
+      action: 'removeHire',
+      key: ownerKey,
+      hireId: saved.data.hire.hireId,
+    });
+    expect(removed.ok).toBe(true);
+    expect(sales.readCount).toBe(salesReadsBeforeSave);
+    expect(removed.data.cacheRebuilt).toBe(false);
+    expect(removed.data.previousVersion).toBe(saved.data.version);
+    expect(removed.data.version).not.toBe(removed.data.previousVersion);
+    expect(removed.data.restoredNameText).toBe('North_Vacant_DM');
+    expect(removed.data.restoredHiringDateText).toBe('');
+    expect(removed.data.restoredOwnNameText).toBe('North Own Vacant_DM');
+    expect(removed.data.restoredOwnHiringDateText).toBe('20230501');
+
+    // Subsequent snapshot call rebuilds lazily with the latest bumped version
+    const rebuiltSnap = env.post({ action: 'snapshot', key: ownerKey });
+    expect(rebuiltSnap.ok).toBe(true);
+    expect(rebuiltSnap.data.source).toBe('build');
+    expect(rebuiltSnap.data.version).toBe(removed.data.version);
+  });
 });

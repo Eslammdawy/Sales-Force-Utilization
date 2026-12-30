@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { buildOrgDataset } from '../../src/domain/buildOrgAndJoin.ts';
 import {
   detectLiveHireConflicts,
+  patchLiveSnapshotForHire,
+  patchLiveSnapshotForRemove,
   prefillHireName,
   validateClientSheetName,
 } from '../../src/domain/liveHires.ts';
@@ -94,5 +96,118 @@ describe('liveHires domain logic', () => {
     expect(byId.get('h_dm')).toBe('dm_mismatch');
     expect(byId.has('h_closed')).toBe(false);
     expect(byId.has('h_ok')).toBe(false);
+  });
+
+  it('patches Rep and DM snapshots in memory on save and remove without conflicts', () => {
+    const baseFf: ParseFFResult = {
+      allocationMonth: '202611',
+      rawRowCount: 3,
+      droppedEmptyEmp5Count: 0,
+      droppedExcludedBumCounts: {},
+      rows: [
+        {
+          positionId: 'P1', brickId: 'B1', brick: 'B1', line: 'L1', share: 1, date: '202611', hiringDate: '',
+          emp1Code: 'E1', emp1Name: 'Alex_Vacant_C1', emp1Username: 'rep_vac',
+          emp2Name: 'DM_Vacant_L1', emp2Username: 'dm_vac',
+          emp3Name: 'AM', emp3Username: 'am_1', emp4Name: 'LM', emp4Username: 'lm_1', emp5Name: 'BUM', emp5Username: 'bum_1',
+        },
+        {
+          positionId: 'P2', brickId: 'B2', brick: 'B2', line: 'L1', share: 1, date: '202611', hiringDate: '20240101',
+          emp1Code: 'E2', emp1Name: 'Cairo_Sara_C2', emp1Username: 'rep_other',
+          emp2Name: 'DM_Vacant_L1', emp2Username: 'dm_vac',
+          emp3Name: 'AM', emp3Username: 'am_1', emp4Name: 'LM', emp4Username: 'lm_1', emp5Name: 'BUM', emp5Username: 'bum_1',
+        },
+      ],
+    };
+    const baseDmOwn = {
+      dm_vac: { names: ['DM_Own_Vacant_L1'], hiringDates: ['20230501'] },
+    };
+
+    // Patch Rep hire
+    const repHire = makeHire({
+      hireId: 'h_rep',
+      positionUsername: 'rep_vac',
+      level: 'Rep',
+      employeeName: 'Ahmed Ali',
+      sheetName: 'Alex_Ahmed Ali_C1',
+      hiringDate: '2026-10-15',
+    });
+    const afterRepSave = patchLiveSnapshotForHire(baseFf, baseDmOwn, repHire, '20261015');
+    expect(afterRepSave.ffResult.rows[0]!.emp1Name).toBe('Alex_Ahmed Ali_C1');
+    expect(afterRepSave.ffResult.rows[0]!.hiringDate).toBe('20261015');
+    expect(afterRepSave.ffResult.rows[1]!.emp1Name).toBe('Cairo_Sara_C2');
+    expect(afterRepSave.dmOwn).toEqual(baseDmOwn);
+
+    const repConflictCheck = detectLiveHireConflicts(
+      buildOrgDataset(afterRepSave.ffResult, null),
+      afterRepSave.dmOwn,
+      [repHire],
+    );
+    expect(repConflictCheck.conflicts).toHaveLength(0);
+    expect(repConflictCheck.inSyncByUsername['rep_vac']?.employeeName).toBe('Ahmed Ali');
+
+    // Patch DM hire
+    const dmHire = makeHire({
+      hireId: 'h_dm',
+      positionUsername: 'dm_vac',
+      level: 'DM',
+      employeeName: 'Omar Hassan',
+      sheetName: 'DM_Omar Hassan_L1',
+      hiringDate: '2026-10-20',
+    });
+    const afterDmSave = patchLiveSnapshotForHire(
+      afterRepSave.ffResult,
+      afterRepSave.dmOwn,
+      dmHire,
+      '20261020',
+    );
+    expect(afterDmSave.ffResult.rows[0]!.emp2Name).toBe('DM_Omar Hassan_L1');
+    expect(afterDmSave.ffResult.rows[1]!.emp2Name).toBe('DM_Omar Hassan_L1');
+    expect(afterDmSave.dmOwn['dm_vac']).toEqual({
+      names: ['DM_Omar Hassan_L1'],
+      hiringDates: ['20261020'],
+    });
+
+    const dmConflictCheck = detectLiveHireConflicts(
+      buildOrgDataset(afterDmSave.ffResult, null),
+      afterDmSave.dmOwn,
+      [repHire, dmHire],
+    );
+    expect(dmConflictCheck.conflicts).toHaveLength(0);
+    expect(Object.keys(dmConflictCheck.inSyncByUsername).sort()).toEqual(['dm_vac', 'rep_vac']);
+
+    // Patch Rep remove
+    const afterRepRemove = patchLiveSnapshotForRemove(
+      afterDmSave.ffResult,
+      afterDmSave.dmOwn,
+      { ...repHire, status: 'removed' },
+      {
+        nameText: 'Alex_Vacant_C1',
+        hiringDateText: '',
+        ownNameText: '',
+        ownHiringDateText: '',
+      },
+    );
+    expect(afterRepRemove.ffResult.rows[0]!.emp1Name).toBe('Alex_Vacant_C1');
+    expect(afterRepRemove.ffResult.rows[0]!.hiringDate).toBe('');
+
+    // Patch DM remove
+    const afterDmRemove = patchLiveSnapshotForRemove(
+      afterRepRemove.ffResult,
+      afterRepRemove.dmOwn,
+      { ...dmHire, status: 'removed' },
+      {
+        nameText: 'DM_Vacant_L1',
+        hiringDateText: '',
+        ownNameText: 'DM_Own_Vacant_L1',
+        ownHiringDateText: '20230501',
+      },
+    );
+    expect(afterDmRemove.ffResult.rows[0]!.emp2Name).toBe('DM_Vacant_L1');
+    expect(afterDmRemove.ffResult.rows[1]!.emp2Name).toBe('DM_Vacant_L1');
+    expect(afterDmRemove.dmOwn['dm_vac']).toEqual({
+      names: ['DM_Own_Vacant_L1'],
+      hiringDates: ['20230501'],
+    });
   });
 });

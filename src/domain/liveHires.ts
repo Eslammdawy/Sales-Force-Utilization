@@ -2,7 +2,7 @@ import { VACANT_PATTERN } from '../config/sfuConfig.ts';
 import { isVacantName, normalizeKey } from './buildOrgAndJoin.ts';
 import type { DmOwnEntry } from '../remote/snapshotCodec.ts';
 import type { RemoteHireRow } from '../remote/sheetsApi.ts';
-import type { HireRecord, ParsedDataset } from '../types/domain.ts';
+import type { HireRecord, ParsedDataset, ParseFFResult } from '../types/domain.ts';
 
 export type LiveHireConflictKind =
   | 'vacant_again'
@@ -136,4 +136,82 @@ export function detectLiveHireConflicts(
   }
 
   return { conflicts, inSyncByUsername };
+}
+
+/**
+ * Patches a cached ParseFFResult and dmOwn map in memory after saveHire succeeds
+ * on the server without rebuilding the full snapshot.
+ */
+export function patchLiveSnapshotForHire(
+  ffResult: ParseFFResult,
+  dmOwn: Record<string, DmOwnEntry>,
+  hire: RemoteHireRow,
+  writtenHiringDateText?: string,
+): { ffResult: ParseFFResult; dmOwn: Record<string, DmOwnEntry> } {
+  const targetKey = normalizeKey(hire.positionUsername);
+  const dateText = writtenHiringDateText ?? hire.hiringDate.replace(/-/g, '');
+
+  const rows = ffResult.rows.map((row) => {
+    if (hire.level === 'Rep' && normalizeKey(row.emp1Username) === targetKey) {
+      return { ...row, emp1Name: hire.sheetName, hiringDate: dateText };
+    }
+    if (hire.level === 'DM' && normalizeKey(row.emp2Username) === targetKey) {
+      return { ...row, emp2Name: hire.sheetName };
+    }
+    return row;
+  });
+
+  const nextDmOwn: Record<string, DmOwnEntry> = { ...dmOwn };
+  if (hire.level === 'DM' && dmOwn[targetKey]) {
+    nextDmOwn[targetKey] = {
+      names: [hire.sheetName],
+      hiringDates: [dateText],
+    };
+  }
+
+  return {
+    ffResult: { ...ffResult, rows },
+    dmOwn: nextDmOwn,
+  };
+}
+
+/**
+ * Patches a cached ParseFFResult and dmOwn map in memory after removeHire succeeds
+ * on the server without rebuilding the full snapshot.
+ */
+export function patchLiveSnapshotForRemove(
+  ffResult: ParseFFResult,
+  dmOwn: Record<string, DmOwnEntry>,
+  hire: RemoteHireRow,
+  restored: {
+    nameText: string;
+    hiringDateText: string;
+    ownNameText: string;
+    ownHiringDateText: string;
+  },
+): { ffResult: ParseFFResult; dmOwn: Record<string, DmOwnEntry> } {
+  const targetKey = normalizeKey(hire.positionUsername);
+
+  const rows = ffResult.rows.map((row) => {
+    if (hire.level === 'Rep' && normalizeKey(row.emp1Username) === targetKey) {
+      return { ...row, emp1Name: restored.nameText, hiringDate: restored.hiringDateText };
+    }
+    if (hire.level === 'DM' && normalizeKey(row.emp2Username) === targetKey) {
+      return { ...row, emp2Name: restored.nameText };
+    }
+    return row;
+  });
+
+  const nextDmOwn: Record<string, DmOwnEntry> = { ...dmOwn };
+  if (hire.level === 'DM' && dmOwn[targetKey]) {
+    nextDmOwn[targetKey] = {
+      names: [restored.ownNameText],
+      hiringDates: [restored.ownHiringDateText],
+    };
+  }
+
+  return {
+    ffResult: { ...ffResult, rows },
+    dmOwn: nextDmOwn,
+  };
 }
