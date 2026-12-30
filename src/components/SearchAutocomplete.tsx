@@ -44,6 +44,7 @@ export function SearchAutocomplete({
     const handleSlashShortcut = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
       if (document.querySelector('[role="dialog"]')) return;
+      if (document.querySelector('[data-org-fullscreen="true"]')) return;
       const target = e.target as HTMLElement | null;
       if (target) {
         const tag = target.tagName;

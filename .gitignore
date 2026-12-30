@@ -21,3 +21,4 @@ test-results/
 # clasp binding (contains script ID)
 .clasp.json
 apps-script/.clasp.json
+/Prompts

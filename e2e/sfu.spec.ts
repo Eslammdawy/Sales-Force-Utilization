@@ -273,3 +273,57 @@ test('end-to-end SFU workflow: upload, hire, DQ, export/import, dark mode', asyn
   await page.getByRole('button', { name: 'Utilization (Active %) by Level' }).click();
   await expect(repCard).toContainText('2 active');
 });
+
+test('org tree fullscreen mode supports layered Escape and exit button', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByTestId('empty-structure-input').setInputFiles(ffPath);
+  await expect(page.getByText('Utilization (Active %) by Level')).toBeVisible();
+
+  const expandAllBtn = page.getByRole('button', { name: 'Expand all' });
+  const fullscreenBtn = page.getByRole('button', { name: 'Fullscreen' });
+  const exitFullscreenBtn = page.getByRole('button', {
+    name: 'Exit fullscreen',
+  });
+  const fullscreenRoot = page.locator('[data-org-fullscreen="true"]');
+  const controls = page.locator('.react-flow__controls');
+  const minimap = page.locator('.react-flow__minimap');
+
+  await expandAllBtn.click();
+  await fullscreenBtn.click();
+
+  await expect(fullscreenRoot).toBeVisible();
+  await expect(expandAllBtn).toBeHidden();
+  await expect(exitFullscreenBtn).toBeVisible();
+  await expect(controls).toBeVisible();
+  await expect(controls.locator('.react-flow__controls-zoomin')).toBeVisible();
+  await expect(controls.locator('.react-flow__controls-zoomout')).toBeVisible();
+  await expect(controls.locator('.react-flow__controls-fitview')).toBeVisible();
+  await expect(minimap).toBeVisible();
+
+  // First Escape closes the modal while staying in fullscreen
+  await page.getByText('Vacant Rep 1').click();
+  const detailDialog = page.getByRole('dialog', {
+    name: /Vacant Rep 1 details/i,
+  });
+  await expect(detailDialog).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(detailDialog).toBeHidden();
+  await expect(fullscreenRoot).toBeVisible();
+
+  // Second Escape exits fullscreen and restores the toolbar
+  await page.keyboard.press('Escape');
+  await expect(fullscreenRoot).toHaveCount(0);
+  await expect(expandAllBtn).toBeVisible();
+  await expect(fullscreenBtn).toBeVisible();
+
+  // Re-enter fullscreen and exit using the floating button
+  await fullscreenBtn.click();
+  await expect(fullscreenRoot).toBeVisible();
+  await exitFullscreenBtn.click();
+  await expect(fullscreenRoot).toHaveCount(0);
+  await expect(expandAllBtn).toBeVisible();
+  await expect(fullscreenBtn).toBeVisible();
+});

@@ -14,6 +14,8 @@ import {
   ChevronsUpDown,
   Filter,
   Maximize2,
+  Minimize2,
+  Scan,
 } from 'lucide-react';
 import {
   buildHybridTreeLayout,
@@ -55,7 +57,11 @@ function OrgTreeInner() {
 
   const expandedSet = useMemo(() => new Set(expandedIds), [expandedIds]);
   const canvasRef = useRef<HTMLDivElement | null>(null);
+  const fullscreenTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const wasFullscreenRef = useRef(false);
+  const isRootGridRef = useRef(false);
   const [canvasWidth, setCanvasWidth] = useState(1280);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   useEffect(() => {
     const el = canvasRef.current;
@@ -211,6 +217,60 @@ function OrgTreeInner() {
     return () => cancelAnimationFrame(raf);
   }, [focusNodeRequest, fitView]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    isRootGridRef.current = layoutResult.isRootGrid;
+  }, [layoutResult.isRootGrid]);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      e.preventDefault();
+      setIsFullscreen(false);
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isFullscreen]);
+
+  useEffect(() => {
+    if (wasFullscreenRef.current === isFullscreen) return;
+    wasFullscreenRef.current = isFullscreen;
+
+    let focusRaf = 0;
+    let fitRaf1 = 0;
+    let fitRaf2 = 0;
+
+    if (!isFullscreen) {
+      focusRaf = requestAnimationFrame(() => {
+        fullscreenTriggerRef.current?.focus();
+      });
+    }
+
+    fitRaf1 = requestAnimationFrame(() => {
+      fitRaf2 = requestAnimationFrame(() => {
+        if (isRootGridRef.current) {
+          void fitView({ padding: 0.06, maxZoom: 1.15, duration: 260 });
+        } else {
+          void fitView({ padding: 0.1, duration: 280 });
+        }
+      });
+    });
+
+    return () => {
+      cancelAnimationFrame(focusRaf);
+      cancelAnimationFrame(fitRaf1);
+      cancelAnimationFrame(fitRaf2);
+    };
+  }, [isFullscreen, fitView]);
+
   const handleCanvasKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement | null;
     if (target?.closest('button')) return;
@@ -236,70 +296,87 @@ function OrgTreeInner() {
   const totalPositions = metrics.includedNodeIds.size;
 
   return (
-    <div className="flex flex-col w-full h-full bg-slate-50 dark:bg-slate-950">
+    <div
+      data-org-fullscreen={isFullscreen ? 'true' : undefined}
+      className={cn(
+        'flex flex-col bg-slate-50 dark:bg-slate-950',
+        isFullscreen ? 'fixed inset-0 z-40 w-screen h-screen' : 'w-full h-full',
+      )}
+    >
       {/* Dedicated tree toolbar bar above canvas (never overlaps top-row BUM cards) */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-1.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={expandAll}
-            className="inline-flex items-center gap-1 h-7 rounded-lg px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-          >
-            <ChevronsUpDown className="h-3.5 w-3.5" />
-            Expand all
-          </button>
-          <button
-            type="button"
-            onClick={collapseAll}
-            className="inline-flex items-center gap-1 h-7 rounded-lg px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-          >
-            <ChevronsDownUp className="h-3.5 w-3.5" />
-            Collapse all
-          </button>
-          <button
-            type="button"
-            onClick={requestFitView}
-            className="inline-flex items-center gap-1 h-7 rounded-lg px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-          >
-            <Maximize2 className="h-3.5 w-3.5" />
-            Fit
-          </button>
+      {!isFullscreen && (
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={expandAll}
+              className="inline-flex items-center gap-1 h-7 rounded-lg px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            >
+              <ChevronsUpDown className="h-3.5 w-3.5" />
+              Expand all
+            </button>
+            <button
+              type="button"
+              onClick={collapseAll}
+              className="inline-flex items-center gap-1 h-7 rounded-lg px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            >
+              <ChevronsDownUp className="h-3.5 w-3.5" />
+              Collapse all
+            </button>
+            <button
+              type="button"
+              onClick={requestFitView}
+              className="inline-flex items-center gap-1 h-7 rounded-lg px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            >
+              <Scan className="h-3.5 w-3.5" />
+              Fit
+            </button>
+            <button
+              ref={fullscreenTriggerRef}
+              type="button"
+              onClick={() => setIsFullscreen(true)}
+              className="inline-flex items-center gap-1 h-7 rounded-lg px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
+              Fullscreen
+            </button>
 
-          <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 mx-0.5" />
+            <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 mx-0.5" />
 
-          <button
-            type="button"
-            onClick={toggleVacanciesOnly}
-            aria-pressed={vacanciesOnly}
-            className={cn(
-              'inline-flex items-center gap-1.5 h-7 rounded-lg px-2.5 text-xs font-semibold transition-colors cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500',
-              vacanciesOnly
-                ? 'border-amber-400 dark:border-amber-600 bg-amber-100 dark:bg-amber-950/70 text-amber-900 dark:text-amber-200'
-                : 'border-transparent text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800',
-            )}
-          >
-            <Filter className="h-3.5 w-3.5" />
-            Vacancies only
-            {vacanciesOnly && (
-              <span className="rounded bg-amber-200/80 dark:bg-amber-900 px-1 text-[10px] tabular-nums">
-                {layoutResult.visibleVacantCount}
-              </span>
-            )}
-          </button>
+            <button
+              type="button"
+              onClick={toggleVacanciesOnly}
+              aria-pressed={vacanciesOnly}
+              className={cn(
+                'inline-flex items-center gap-1.5 h-7 rounded-lg px-2.5 text-xs font-semibold transition-colors cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500',
+                vacanciesOnly
+                  ? 'border-amber-400 dark:border-amber-600 bg-amber-100 dark:bg-amber-950/70 text-amber-900 dark:text-amber-200'
+                  : 'border-transparent text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800',
+              )}
+            >
+              <Filter className="h-3.5 w-3.5" />
+              Vacancies only
+              {vacanciesOnly && (
+                <span className="rounded bg-amber-200/80 dark:bg-amber-900 px-1 text-[10px] tabular-nums">
+                  {layoutResult.visibleVacantCount}
+                </span>
+              )}
+            </button>
+          </div>
+
+          <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+            Showing{' '}
+            <strong className="text-slate-800 dark:text-slate-100">
+              {layoutResult.totalVisibleCount}
+            </strong>{' '}
+            of{' '}
+            <strong className="text-slate-800 dark:text-slate-100">
+              {totalPositions}
+            </strong>{' '}
+            positions
+          </span>
         </div>
-
-        <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-          Showing{' '}
-          <strong className="text-slate-800 dark:text-slate-100">
-            {layoutResult.totalVisibleCount}
-          </strong>{' '}
-          of{' '}
-          <strong className="text-slate-800 dark:text-slate-100">
-            {totalPositions}
-          </strong>{' '}
-          positions
-        </span>
-      </div>
+      )}
 
       <div
         ref={canvasRef}
@@ -332,7 +409,7 @@ function OrgTreeInner() {
             size={1}
             color={theme === 'dark' ? '#334155' : '#cbd5e1'}
           />
-          <Controls showInteractive={false} />
+          <Controls showInteractive={false} position="bottom-left" />
           <MiniMap
             pannable
             zoomable
@@ -352,6 +429,21 @@ function OrgTreeInner() {
             className="!rounded-xl !border !border-slate-200 dark:!border-slate-700 !shadow-sm"
           />
         </ReactFlow>
+
+        {isFullscreen && (
+          <button
+            type="button"
+            onClick={() => setIsFullscreen(false)}
+            aria-label="Exit fullscreen"
+            className="absolute top-3 right-3 z-10 inline-flex items-center gap-1.5 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 px-3 text-xs font-medium text-slate-700 dark:text-slate-200 shadow-sm backdrop-blur-xs hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          >
+            <Minimize2 className="h-3.5 w-3.5" />
+            <span>Exit fullscreen</span>
+            <kbd className="ml-0.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 font-sans text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+              Esc
+            </kbd>
+          </button>
+        )}
 
         {layoutResult.totalVisibleCount === 0 && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">

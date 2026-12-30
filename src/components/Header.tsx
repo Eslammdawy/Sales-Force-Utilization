@@ -115,7 +115,7 @@ export function Header() {
               </h1>
               <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight">
                 {isLive
-                  ? 'Egypt Pharma SFE · Google Sheets Sync'
+                  ? 'SFE Development Team'
                   : 'Egypt Pharma SFE · Browser-Local App'}
               </p>
             </div>
