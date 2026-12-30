@@ -22,14 +22,14 @@ function HydrationSkeleton() {
       aria-label="Loading stored monthly snapshots"
       className="flex-1 flex flex-col bg-slate-50 dark:bg-slate-950"
     >
-      <div className="shrink-0 border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/50 px-4 py-2">
-        <div className="flex items-center gap-3 flex-wrap">
-          <div className="h-4 w-48 rounded bg-slate-200 dark:bg-slate-800 animate-pulse" />
-          <div className="flex items-center gap-1.5 flex-wrap">
+      <div className="shrink-0 border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/50 px-4 py-1.5">
+        <div className="flex items-center justify-between gap-3 flex-nowrap">
+          <div className="h-4 w-48 shrink-0 rounded bg-slate-200 dark:bg-slate-800 animate-pulse" />
+          <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto min-w-0">
             {[0, 1, 2, 3, 4].map((i) => (
               <div
                 key={i}
-                className="h-5 w-24 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 animate-pulse"
+                className="h-5 w-24 shrink-0 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 animate-pulse"
               />
             ))}
           </div>

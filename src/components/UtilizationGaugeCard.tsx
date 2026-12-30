@@ -79,10 +79,10 @@ export function UtilizationGaugeCard({
           min: 0,
           max: 100,
           radius: '98%',
-          center: ['50%', '64%'],
+          center: ['50%', '66%'],
           progress: {
             show: metric.utilizationPct !== null,
-            width: 8,
+            width: 7,
             roundCap: true,
             itemStyle: {
               color,
@@ -94,7 +94,7 @@ export function UtilizationGaugeCard({
           axisLine: {
             roundCap: true,
             lineStyle: {
-              width: 8,
+              width: 7,
               color: [[1, trackColor]],
             },
           },
@@ -105,7 +105,7 @@ export function UtilizationGaugeCard({
           detail: {
             valueAnimation: false,
             offsetCenter: [0, '6%'],
-            fontSize: 16,
+            fontSize: 15,
             fontWeight: 700,
             fontFamily: 'ui-sans-serif, system-ui, sans-serif',
             color: metric.utilizationPct === null ? emptyTextColor : color,
@@ -132,9 +132,9 @@ export function UtilizationGaugeCard({
       type="button"
       onClick={() => onSelect(metric.level)}
       aria-pressed={isFocused}
-      title={`Click to focus ${metric.level} level in the tree`}
+      title={`Click to focus ${metric.level} level in the tree · <80% red, 80–90% amber, ≥90% green`}
       className={cn(
-        'group relative flex flex-col rounded-xl border bg-white dark:bg-slate-900 px-3 pt-2.5 pb-2 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500',
+        'group relative flex flex-col rounded-xl border bg-white dark:bg-slate-900 px-2.5 pt-2 pb-1.5 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500',
         isFocused
           ? 'border-indigo-500 ring-2 ring-indigo-500/20 shadow-sm'
           : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:shadow-sm',
@@ -168,9 +168,9 @@ export function UtilizationGaugeCard({
         )}
       </div>
 
-      <div ref={chartContainerRef} className="w-full h-[88px] -mt-1" />
+      <div ref={chartContainerRef} className="w-full h-[72px] -mt-1" />
 
-      <div className="mt-0.5 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-400 tabular-nums text-center w-full truncate">
+      <div className="mt-0 pt-1 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-400 tabular-nums text-center w-full truncate">
         <span className="font-semibold text-slate-800 dark:text-slate-200">
           {metric.active}
         </span>{' '}
