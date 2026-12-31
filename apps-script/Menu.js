@@ -7,6 +7,9 @@ function onOpen() {
     .createMenu('SFU')
     .addItem('Publish new data', 'menuPublishNewData')
     .addSeparator()
+    .addItem('Import historical sales month', 'menuImportHistoryMonth')
+    .addItem('Check unmatched history bricks', 'menuCheckUnmatchedHistoryBricks')
+    .addSeparator()
     .addItem('Install onChange trigger', 'menuInstallOnChangeTrigger')
     .addItem('Run copy self-test', 'menuSelfTestOnCopy')
     .addToUi();
@@ -71,6 +74,59 @@ function menuPublishNewData() {
     ].join('\n'),
     ui.ButtonSet.OK,
   );
+}
+
+function menuImportHistoryMonth() {
+  var ui = SpreadsheetApp.getUi();
+  try {
+    var res = importHistoryMonth_();
+    ui.alert(
+      'SFU History Imported',
+      [
+        'Imported month(s): ' + res.importedMonths.join(', '),
+        'Kept months (' + res.keptMonths.length + '/' + SFU.HISTORY_MAX_MONTHS + '): ' + res.keptMonths.join(', '),
+        'Staging rows read: ' + res.stagingRowsRead,
+        'History rows written: ' + res.historyRowCount,
+        'Indexed bricks: ' + res.indexedBrickCount,
+        'History version: ' + res.historyVersion,
+        'Duration: ' + res.durationMs + ' ms',
+        '',
+        'Sheet1 was left untouched. Brick history cache has been invalidated.',
+      ].join('\n'),
+      ui.ButtonSet.OK,
+    );
+  } catch (err) {
+    ui.alert(
+      'SFU History Import Failed',
+      err && err.message ? err.message : String(err),
+      ui.ButtonSet.OK,
+    );
+  }
+}
+
+function menuCheckUnmatchedHistoryBricks() {
+  var ui = SpreadsheetApp.getUi();
+  try {
+    var report = checkUnmatchedHistoryBricks_(SpreadsheetApp.getActiveSpreadsheet());
+    var lines = [
+      'Master bricks (active FFAllocation): ' + report.totalMasterBricks,
+      'Matched in History Index: ' + report.matchedCount,
+      'Unmatched bricks: ' + report.unmatchedCount,
+    ];
+    if (report.unmatchedBricks.length > 0) {
+      var shown = report.unmatchedBricks.slice(0, 50);
+      lines.push('');
+      lines.push('Unmatched list' + (report.unmatchedBricks.length > 50 ? ' (first 50):' : ':'));
+      lines.push(shown.join(', '));
+    }
+    ui.alert('SFU Unmatched History Bricks', lines.join('\n'), ui.ButtonSet.OK);
+  } catch (err) {
+    ui.alert(
+      'SFU Unmatched Bricks Check Failed',
+      err && err.message ? err.message : String(err),
+      ui.ButtonSet.OK,
+    );
+  }
 }
 
 /**

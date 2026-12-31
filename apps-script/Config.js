@@ -86,6 +86,16 @@ var SFU = {
   CACHE_TTL_SECONDS: 21600, // 6 hours (CacheService maximum)
   SNAPSHOT_FILE_NAME: 'sfu-snapshot-cache.txt',
   LOCK_WAIT_MS: 20000,
+
+  // Separate historical sales spreadsheet (ID stored in Script Property HISTORY_SHEET_ID)
+  HISTORY_STAGING_SHEET: 'Sheet1',
+  HISTORY_DATA_SHEET: 'History',
+  HISTORY_INDEX_SHEET: 'Index',
+  HISTORY_MAX_MONTHS: 12,
+  HISTORY_CACHE_TTL_SECONDS: 21600,
+  HISTORY_CACHE_SCHEMA_VERSION: 1,
+  HISTORY_PROP_SHEET_ID: 'HISTORY_SHEET_ID',
+  HISTORY_PROP_VERSION: 'HISTORY_VERSION',
 };
 
 /** Error that is returned to the client as { ok:false, error }. */

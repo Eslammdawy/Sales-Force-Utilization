@@ -16,9 +16,10 @@ test-results/
 # Local environment files
 .env
 .env.*
-!.env.example
+.env.example
 
 # clasp binding (contains script ID)
 .clasp.json
 apps-script/.clasp.json
 /Prompts
+/sales history

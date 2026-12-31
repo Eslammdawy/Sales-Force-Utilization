@@ -73,6 +73,8 @@ function doPost(e) {
       data = handleRemoveHire_(SpreadsheetApp.getActiveSpreadsheet(), body);
     } else if (action === 'closeHire') {
       data = handleCloseHire_(SpreadsheetApp.getActiveSpreadsheet(), body);
+    } else if (action === 'brickHistory') {
+      data = handleBrickHistory_(body);
     } else {
       throw apiError('VALIDATION_ERROR', 'Unknown action: ' + action, 'action');
     }

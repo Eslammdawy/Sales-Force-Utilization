@@ -15,8 +15,14 @@ import {
   UserX,
   X,
 } from 'lucide-react';
-import { collectNodeBricks } from '../domain/bricksHelper.ts';
-import { isVacantName } from '../domain/buildOrgAndJoin.ts';
+import {
+  getLineBrandsMap,
+} from '../domain/brickHistory.ts';
+import {
+  collectNodeBricks,
+  type AllocatedBrickRow,
+} from '../domain/bricksHelper.ts';
+import { isVacantName, normalizeKey } from '../domain/buildOrgAndJoin.ts';
 import { formatMonthLabel } from '../domain/monthArchive.ts';
 import { getAncestorIds } from '../domain/treeLayout.ts';
 import { useDialogA11y } from '../hooks/useDialogA11y.ts';
@@ -28,9 +34,10 @@ import {
   formatPercent,
   formatSharePercent,
 } from '../utils/formatters.ts';
+import { BrickHistoryModal } from './BrickHistoryModal.tsx';
 import { HireForm } from './HireForm.tsx';
 
-type ModalTab = 'overview' | 'bricks' | 'brands';
+type ModalTab = 'overview' | 'bricks' | 'history' | 'brands';
 
 const PAGE_SIZE = 25;
 
@@ -66,6 +73,11 @@ export function PositionDetailModal() {
   const [brickVacantOnly, setBrickVacantOnly] = useState(false);
   const [brickPage, setBrickPage] = useState(1);
 
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyVacantOnly, setHistoryVacantOnly] = useState(false);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyTarget, setHistoryTarget] = useState<AllocatedBrickRow | null>(null);
+
   const [brandSearch, setBrandSearch] = useState('');
 
   // Reset all transient modal UI state (including salary reveal) on close or node change
@@ -76,16 +88,26 @@ export function PositionDetailModal() {
     setBrickSearch('');
     setBrickVacantOnly(false);
     setBrickPage(1);
+    setHistorySearch('');
+    setHistoryVacantOnly(false);
+    setHistoryPage(1);
+    setHistoryTarget(null);
     setBrandSearch('');
   }, [selectedNodeId]);
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeModal = useCallback(() => selectNode(null), [selectNode]);
-  useDialogA11y(Boolean(selectedNodeId), dialogRef, closeModal);
+  useDialogA11y(Boolean(selectedNodeId), dialogRef, closeModal, {
+    paused: Boolean(historyTarget),
+  });
 
   useEffect(() => {
     setBrickPage(1);
   }, [brickSearch, brickVacantOnly]);
+
+  useEffect(() => {
+    setHistoryPage(1);
+  }, [historySearch, historyVacantOnly]);
 
   const node = selectedNodeId && dataset ? dataset.positionsById[selectedNodeId] : null;
   const nodeMetric =
@@ -112,6 +134,26 @@ export function PositionDetailModal() {
       );
     });
   }, [bricksResult.rows, brickSearch, brickVacantOnly]);
+
+  const filteredHistoryRows = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    return bricksResult.rows.filter((row) => {
+      if (historyVacantOnly && !row.isVacant) return false;
+      if (!q) return true;
+      return (
+        row.brick.toLowerCase().includes(q) ||
+        row.brickId.toLowerCase().includes(q) ||
+        row.line.toLowerCase().includes(q) ||
+        row.repName.toLowerCase().includes(q) ||
+        row.repUsername.toLowerCase().includes(q)
+      );
+    });
+  }, [bricksResult.rows, historySearch, historyVacantOnly]);
+
+  const lineBrandsMap = useMemo(() => {
+    if (!dataset) return {};
+    return getLineBrandsMap(dataset);
+  }, [dataset]);
 
   const filteredBrands = useMemo(() => {
     if (!nodeMetric) return [];
@@ -158,6 +200,22 @@ export function PositionDetailModal() {
     brickStartIdx,
     brickStartIdx + PAGE_SIZE,
   );
+
+  const totalHistoryPages = Math.max(
+    1,
+    Math.ceil(filteredHistoryRows.length / PAGE_SIZE),
+  );
+  const safeHistoryPage = Math.min(historyPage, totalHistoryPages);
+  const historyStartIdx = (safeHistoryPage - 1) * PAGE_SIZE;
+  const pageHistoryRows = filteredHistoryRows.slice(
+    historyStartIdx,
+    historyStartIdx + PAGE_SIZE,
+  );
+
+  const closeHistoryModal = useCallback(() => setHistoryTarget(null), []);
+  const historyTargetBrands = historyTarget
+    ? (lineBrandsMap[normalizeKey(historyTarget.line)] ?? [])
+    : [];
 
   return (
     <div
@@ -265,6 +323,11 @@ export function PositionDetailModal() {
                 {
                   id: 'bricks',
                   label: 'Allocated Bricks',
+                  count: bricksResult.rows.length,
+                },
+                {
+                  id: 'history',
+                  label: 'Bricks Sales History',
                   count: bricksResult.rows.length,
                 },
                 {
@@ -925,6 +988,212 @@ export function PositionDetailModal() {
             </div>
           )}
 
+          {activeTab === 'history' && (
+            <div className="space-y-3">
+              {!isLive ? (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-xs text-slate-600 dark:text-slate-300">
+                  Historical sales needs the live connection
+                </div>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <History className="h-4 w-4 text-slate-400" />
+                      <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
+                        {bricksResult.uniqueBrickCount.toLocaleString()} unique{' '}
+                        {bricksResult.uniqueBrickCount === 1 ? 'brick' : 'bricks'} ·{' '}
+                        {bricksResult.rows.length.toLocaleString()}{' '}
+                        {bricksResult.rows.length === 1
+                          ? 'assignment'
+                          : 'assignments'}
+                      </span>
+                      {selectedLines.length > 0 && (
+                        <span className="rounded-full border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 text-[10.5px] font-medium text-indigo-700 dark:text-indigo-200">
+                          Filtered to {selectedLines.length}{' '}
+                          {selectedLines.length === 1 ? 'line' : 'lines'}
+                        </span>
+                      )}
+                    </div>
+
+                    {!isRep && bricksResult.rows.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="relative">
+                          <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="text"
+                            value={historySearch}
+                            onChange={(e) => setHistorySearch(e.target.value)}
+                            placeholder="Search brick, line, or rep..."
+                            className="h-8 w-52 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 pl-8 pr-2.5 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setHistoryVacantOnly((v) => !v)}
+                          aria-pressed={historyVacantOnly}
+                          className={cn(
+                            'h-8 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap',
+                            historyVacantOnly
+                              ? 'border-amber-400 dark:border-amber-600 bg-amber-100 dark:bg-amber-950/70 text-amber-900 dark:text-amber-200'
+                              : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700',
+                          )}
+                        >
+                          Vacant reps only ({bricksResult.vacantRepRowCount})
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {filteredHistoryRows.length === 0 ? (
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                      {bricksResult.rows.length === 0
+                        ? 'No bricks allocated for this position under the active line filter.'
+                        : 'No brick assignments match your search filter.'}
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-[10.5px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                            <tr>
+                              <th className="px-3.5 py-2">Brick</th>
+                              <th className="px-3 py-2">Brick ID</th>
+                              <th className="px-3 py-2">Line</th>
+                              {!isRep && <th className="px-3 py-2">Medical Rep</th>}
+                              <th className="px-3 py-2 text-right">Share</th>
+                              <th className="px-3.5 py-2 text-right">History</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                            {(isRep ? bricksResult.rows : pageHistoryRows).map(
+                              (row) => (
+                                <tr
+                                  key={row.key}
+                                  className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-colors"
+                                >
+                                  <td className="px-3.5 py-2 font-medium text-slate-900 dark:text-slate-100">
+                                    {row.brick || '—'}
+                                  </td>
+                                  <td className="px-3 py-2 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                                    {row.brickId || '—'}
+                                  </td>
+                                  <td className="px-3 py-2">
+                                    <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10.5px] font-medium text-slate-700 dark:text-slate-300">
+                                      {row.line}
+                                    </span>
+                                  </td>
+                                  {!isRep && (
+                                    <td className="px-3 py-2">
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            jumpToNode(row.repId);
+                                            selectNode(row.repId);
+                                          }}
+                                          className="font-medium text-indigo-700 dark:text-indigo-300 hover:underline text-left cursor-pointer"
+                                        >
+                                          {row.repName}
+                                        </button>
+                                        {row.isVacant ? (
+                                          <span className="rounded-full border border-dashed border-amber-400 dark:border-amber-600 bg-amber-100 dark:bg-amber-950/70 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-900 dark:text-amber-300">
+                                            Vacant
+                                          </span>
+                                        ) : row.isNewHire ? (
+                                          <span className="rounded-full bg-indigo-100 dark:bg-indigo-950/70 px-1.5 py-0.5 text-[9.5px] font-semibold text-indigo-800 dark:text-indigo-200">
+                                            New hire
+                                          </span>
+                                        ) : null}
+                                      </div>
+                                    </td>
+                                  )}
+                                  <td className="px-3 py-2 text-right font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
+                                    {formatSharePercent(row.share)}
+                                  </td>
+                                  <td className="px-3.5 py-2 text-right whitespace-nowrap">
+                                    <button
+                                      type="button"
+                                      onClick={() => setHistoryTarget(row)}
+                                      className="inline-flex items-center gap-1 h-7 rounded-md border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/60 px-2.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 transition-colors cursor-pointer"
+                                    >
+                                      <History className="h-3 w-3" />
+                                      Show historical sales
+                                    </button>
+                                  </td>
+                                </tr>
+                              ),
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      {/* Footer */}
+                      <div className="px-3.5 py-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-400 tabular-nums">
+                        {isRep ? (
+                          <span>
+                            Total allocated bricks:{' '}
+                            <strong className="text-slate-900 dark:text-slate-100">
+                              {bricksResult.rows.length}
+                            </strong>
+                          </span>
+                        ) : (
+                          <>
+                            <span>
+                              Showing{' '}
+                              <strong className="text-slate-900 dark:text-slate-100">
+                                {historyStartIdx + 1}–
+                                {Math.min(
+                                  historyStartIdx + PAGE_SIZE,
+                                  filteredHistoryRows.length,
+                                )}
+                              </strong>{' '}
+                              of{' '}
+                              <strong className="text-slate-900 dark:text-slate-100">
+                                {filteredHistoryRows.length.toLocaleString()}
+                              </strong>{' '}
+                              assignments
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={safeHistoryPage <= 1}
+                                onClick={() =>
+                                  setHistoryPage((p) => Math.max(1, p - 1))
+                                }
+                                aria-label="Previous page"
+                                className="inline-flex items-center gap-0.5 h-7 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                              >
+                                <ChevronLeft className="h-3.5 w-3.5" />
+                                Prev
+                              </button>
+                              <span className="px-1.5 font-medium">
+                                Page {safeHistoryPage} of {totalHistoryPages}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={safeHistoryPage >= totalHistoryPages}
+                                onClick={() =>
+                                  setHistoryPage((p) =>
+                                    Math.min(totalHistoryPages, p + 1),
+                                  )
+                                }
+                                aria-label="Next page"
+                                className="inline-flex items-center gap-0.5 h-7 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                              >
+                                Next
+                                <ChevronRight className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
           {activeTab === 'brands' && (
             <div className="space-y-3">
               {nodeMetric.brandAchievements.length > 5 && (
@@ -1048,6 +1317,13 @@ export function PositionDetailModal() {
           )}
         </div>
       </div>
+
+      <BrickHistoryModal
+        row={historyTarget}
+        brands={historyTargetBrands}
+        isLive={isLive}
+        onClose={closeHistoryModal}
+      />
     </div>
   );
 }

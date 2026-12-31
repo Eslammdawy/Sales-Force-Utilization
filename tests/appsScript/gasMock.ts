@@ -12,6 +12,7 @@ const SCRIPT_FILES = [
   'Snapshot.js',
   'Cache.js',
   'Write.js',
+  'History.js',
   'Router.js',
   'Menu.js',
 ];
@@ -164,6 +165,11 @@ export class FakeSheet {
     };
   }
 
+  clearContents(): void {
+    this.writeCount++;
+    this.data = [];
+  }
+
   snapshotExact(): string[][] {
     return this.data.map((row) =>
       row.map((v) => {
@@ -221,6 +227,7 @@ function formatDateInTz(date: Date, timeZone: string, pattern: string): string {
 export interface GasEnv {
   context: Record<string, unknown>;
   ss: FakeSpreadsheet;
+  extraSpreadsheets: Map<string, FakeSpreadsheet>;
   props: Map<string, string>;
   cache: Map<string, string>;
   driveFiles: Map<string, { name: string; content: string }>;
@@ -230,8 +237,15 @@ export interface GasEnv {
   sha256: (text: string) => string;
 }
 
-export function createGasEnv(sheets: FakeSheet[], timeZone = 'Africa/Cairo'): GasEnv {
+export function createGasEnv(
+  sheets: FakeSheet[],
+  timeZone = 'Africa/Cairo',
+  extraSpreadsheets?: Record<string, FakeSpreadsheet>,
+): GasEnv {
   const ss = new FakeSpreadsheet(sheets, timeZone);
+  const extraMap = new Map<string, FakeSpreadsheet>(
+    extraSpreadsheets ? Object.entries(extraSpreadsheets) : [],
+  );
   const props = new Map<string, string>();
   const cache = new Map<string, string>();
   const driveFiles = new Map<string, { name: string; content: string }>();
@@ -241,6 +255,7 @@ export function createGasEnv(sheets: FakeSheet[], timeZone = 'Africa/Cairo'): Ga
   const env: GasEnv = {
     context: {},
     ss,
+    extraSpreadsheets: extraMap,
     props,
     cache,
     driveFiles,
@@ -276,6 +291,11 @@ export function createGasEnv(sheets: FakeSheet[], timeZone = 'Africa/Cairo'): Ga
     MimeType: { PLAIN_TEXT: 'text/plain' },
     SpreadsheetApp: {
       getActiveSpreadsheet: () => ss,
+      openById: (id: string) => {
+        const found = extraMap.get(id);
+        if (!found) throw new Error(`Spreadsheet not found: ${id}`);
+        return found;
+      },
       flush: () => {},
       getUi: () => {
         throw new Error('UI not available in unit tests');
@@ -295,6 +315,12 @@ export function createGasEnv(sheets: FakeSheet[], timeZone = 'Africa/Cairo'): Ga
     CacheService: {
       getScriptCache: () => ({
         get: (k: string) => cache.get(k) ?? null,
+        put: (k: string, v: string) => {
+          if (Buffer.byteLength(v, 'utf8') > 100 * 1024) {
+            throw new Error(`Cache value exceeds 100 KB limit for key ${k}`);
+          }
+          cache.set(k, v);
+        },
         getAll: (keys: string[]) => {
           const out: Record<string, string> = {};
           for (const k of keys) {

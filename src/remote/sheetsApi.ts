@@ -1,3 +1,7 @@
+import type { BrickHistoryResponse } from '../domain/brickHistory.ts';
+
+export type { BrickHistoryResponse };
+
 export function getApiUrl(): string | null {
   const url = import.meta.env.VITE_SFU_API_URL;
   return typeof url === 'string' && url.trim() ? url.trim() : null;
@@ -129,6 +133,7 @@ const TIMEOUTS_MS = {
   saveHire: 90_000,
   removeHire: 90_000,
   closeHire: 45_000,
+  brickHistory: 45_000,
 } as const;
 
 type ApiAction = keyof typeof TIMEOUTS_MS;
@@ -235,4 +240,7 @@ export const sheetsApi = {
 
   closeHire: (hireId: string, urlOverride?: string) =>
     callApi<CloseHireResponse>('closeHire', { hireId }, urlOverride),
+
+  brickHistory: (brickName: string, brands: string[], urlOverride?: string) =>
+    callApi<BrickHistoryResponse>('brickHistory', { brickName, brands }, urlOverride),
 };
