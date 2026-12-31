@@ -84,8 +84,16 @@ export default function App() {
     return <AccessKeyGate />;
   }
 
+  const isCanvasView = !isHydrating && Boolean(dataset);
+
   return (
-    <div className="min-h-screen flex flex-col overflow-x-clip bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <div
+      className={
+        isCanvasView
+          ? 'h-screen overflow-hidden flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100'
+          : 'min-h-screen flex flex-col overflow-x-clip bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100'
+      }
+    >
       <Header />
       <PreviewBanner />
 
@@ -112,9 +120,9 @@ export default function App() {
       {isHydrating ? (
         <HydrationSkeleton />
       ) : dataset ? (
-        <div className="flex-1 flex flex-col min-h-0 relative">
+        <div className="flex-1 flex flex-col min-h-0 overflow-hidden relative">
           <UtilizationGaugeRow />
-          <main className="flex-1 flex flex-col min-h-[380px] relative">
+          <main className="flex-1 flex flex-col min-h-0 overflow-hidden relative">
             <OrgTreeCanvas />
           </main>
 

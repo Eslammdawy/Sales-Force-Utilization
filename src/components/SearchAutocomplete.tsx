@@ -8,6 +8,8 @@ interface SearchAutocompleteProps {
   nodeMetricsById: Record<string, ComputedNodeMetrics>;
   includedNodeIds: Set<string>;
   onJumpToNode: (nodeId: string) => void;
+  activeInFullscreen?: boolean;
+  size?: 'default' | 'compact' | 'tv';
 }
 
 interface SearchHit {
@@ -25,6 +27,8 @@ export function SearchAutocomplete({
   nodeMetricsById,
   includedNodeIds,
   onJumpToNode,
+  activeInFullscreen = false,
+  size = 'default',
 }: SearchAutocompleteProps) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
@@ -44,7 +48,10 @@ export function SearchAutocomplete({
     const handleSlashShortcut = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
       if (document.querySelector('[role="dialog"]')) return;
-      if (document.querySelector('[data-org-fullscreen="true"]')) return;
+      const isFullscreenActive = Boolean(
+        document.querySelector('[data-org-fullscreen="true"]'),
+      );
+      if (isFullscreenActive !== activeInFullscreen) return;
       const target = e.target as HTMLElement | null;
       if (target) {
         const tag = target.tagName;
@@ -66,7 +73,7 @@ export function SearchAutocomplete({
       window.removeEventListener('mousedown', handlePointerDown);
       window.removeEventListener('keydown', handleSlashShortcut);
     };
-  }, []);
+  }, [activeInFullscreen]);
 
   const results = useMemo<SearchHit[]>(() => {
     const q = query.trim().toLowerCase();
@@ -122,9 +129,24 @@ export function SearchAutocomplete({
   };
 
   return (
-    <div ref={containerRef} className="relative flex-1 min-w-[200px] max-w-xs">
+    <div
+      ref={containerRef}
+      className={cn(
+        'relative',
+        size === 'compact'
+          ? 'w-48 lg:w-56 shrink-0'
+          : size === 'tv'
+            ? 'w-64 lg:w-72 shrink-0'
+            : 'flex-1 min-w-[200px] max-w-xs',
+      )}
+    >
       <div className="relative">
-        <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <Search
+          className={cn(
+            'text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none',
+            size === 'tv' ? 'h-4 w-4' : 'h-3.5 w-3.5',
+          )}
+        />
         <input
           ref={inputRef}
           type="text"
@@ -140,7 +162,11 @@ export function SearchAutocomplete({
               return;
             }
             if (e.key === 'Escape') {
-              setOpen(false);
+              if (open) {
+                e.preventDefault();
+                e.stopPropagation();
+                setOpen(false);
+              }
             } else if (e.key === 'ArrowDown' && results.length > 0) {
               e.preventDefault();
               setActiveIndex((prev) => (prev + 1) % results.length);
@@ -157,7 +183,14 @@ export function SearchAutocomplete({
           }}
           placeholder="Search name, username, or code..."
           aria-label="Search position by name"
-          className="w-full h-8 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 pl-8 pr-8 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+          className={cn(
+            'w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 pr-8 text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20',
+            size === 'compact'
+              ? 'h-7 pl-8 text-xs'
+              : size === 'tv'
+                ? 'h-10 pl-9 text-sm'
+                : 'h-8 pl-8 text-xs',
+          )}
         />
         {!query ? (
           <kbd className="hidden sm:inline-flex items-center justify-center rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-1.5 py-0.5 text-[10px] font-semibold text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none">

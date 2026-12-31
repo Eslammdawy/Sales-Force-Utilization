@@ -234,7 +234,7 @@ describe('Hybrid TB tree layout and vacancy filtering', () => {
         }
       }
 
-      // Check every Rep is positioned strictly below its DM with consistent vertical stacking
+      // Check every Rep is positioned strictly below its DM in a centered grid
       const byId = new Map(layout.nodes.map((n) => [n.id, n]));
       for (const node of layout.nodes) {
         if (!node.isRep) continue;
@@ -242,7 +242,6 @@ describe('Hybrid TB tree layout and vacancy filtering', () => {
         expect(parentId).toBeTruthy();
         const dm = parentId ? byId.get(parentId) : undefined;
         expect(dm).toBeDefined();
-        expect(node.position.x).toBeGreaterThanOrEqual(dm!.position.x);
         expect(node.position.y).toBeGreaterThan(dm!.position.y + dm!.height);
       }
     });

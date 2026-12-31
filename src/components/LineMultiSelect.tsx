@@ -8,6 +8,7 @@ interface LineMultiSelectProps {
   onToggleLine: (line: string) => void;
   onSelectAll: (lines: string[]) => void;
   onClear: () => void;
+  size?: 'default' | 'compact' | 'tv';
 }
 
 export function LineMultiSelect({
@@ -16,6 +17,7 @@ export function LineMultiSelect({
   onToggleLine,
   onSelectAll,
   onClear,
+  size = 'default',
 }: LineMultiSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -32,13 +34,17 @@ export function LineMultiSelect({
       }
     };
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+      }
     };
     window.addEventListener('mousedown', handlePointerDown);
-    window.addEventListener('keydown', handleKey);
+    window.addEventListener('keydown', handleKey, true);
     return () => {
       window.removeEventListener('mousedown', handlePointerDown);
-      window.removeEventListener('keydown', handleKey);
+      window.removeEventListener('keydown', handleKey, true);
     };
   }, [open]);
 
@@ -65,7 +71,12 @@ export function LineMultiSelect({
         aria-expanded={open}
         aria-haspopup="listbox"
         className={cn(
-          'inline-flex items-center gap-1.5 h-8 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500',
+          'inline-flex items-center gap-1.5 rounded-lg border font-medium transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500',
+          size === 'compact'
+            ? 'h-7 px-2 text-xs'
+            : size === 'tv'
+              ? 'h-10 px-3 text-sm'
+              : 'h-8 px-2.5 text-xs',
           selectedLines.length > 0
             ? 'border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-indigo-900/60'
             : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700',

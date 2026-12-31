@@ -18,6 +18,23 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
   });
 }
 
+const NATIVE_FULLSCREEN_EXIT_GUARD_MS = 200;
+let lastNativeFullscreenExitAt = 0;
+
+/**
+ * Marks that native browser fullscreen just exited (often via browser-handled Esc).
+ * Open dialogs check this window so they don't accidentally close and lose unsaved input.
+ */
+export function markNativeFullscreenExit(): void {
+  lastNativeFullscreenExitAt = Date.now();
+}
+
+export function isWithinNativeFullscreenExitWindow(
+  windowMs = NATIVE_FULLSCREEN_EXIT_GUARD_MS,
+): boolean {
+  return Date.now() - lastNativeFullscreenExitAt < windowMs;
+}
+
 export function useDialogA11y(
   isOpen: boolean,
   containerRef: RefObject<HTMLElement | null>,
@@ -48,6 +65,15 @@ export function useDialogA11y(
       if (!container) return;
 
       if (e.key === 'Escape') {
+        // Browser Esc exits native fullscreen even while a dialog is open.
+        // Do not close the dialog or lose unsaved form input during that exit.
+        if (
+          (typeof document !== 'undefined' &&
+            Boolean(document.fullscreenElement)) ||
+          isWithinNativeFullscreenExitWindow()
+        ) {
+          return;
+        }
         e.preventDefault();
         onClose();
         return;

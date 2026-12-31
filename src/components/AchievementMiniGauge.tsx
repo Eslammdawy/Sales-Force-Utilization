@@ -41,10 +41,10 @@ export const AchievementMiniGauge = memo(function AchievementMiniGauge({
     achievementPct === null ? 'No target' : `${achievementPct.toFixed(1)}%`;
 
   return (
-    <div className="flex flex-col items-center shrink-0 w-[68px]">
+    <div className="flex flex-col items-center shrink-0 w-[72px]">
       <svg
-        width="64"
-        height="36"
+        width="68"
+        height="38"
         viewBox="0 0 64 36"
         aria-label={
           achievementPct === null
@@ -72,7 +72,7 @@ export const AchievementMiniGauge = memo(function AchievementMiniGauge({
         )}
       </svg>
       <span
-        className={`-mt-2.5 text-[10px] font-semibold leading-none tabular-nums ${textColor}`}
+        className={`-mt-2.5 text-[11px] font-semibold leading-none tabular-nums whitespace-nowrap ${textColor}`}
       >
         {displayLabel}
       </span>

@@ -26,7 +26,9 @@ import {
   computeVacantBranchNodeIds,
   getAllExpandableIds,
   getAncestorIds,
+  getDescendantIds,
   getExpandedIdsForLevel,
+  getSiblingIds,
 } from '../domain/treeLayout.ts';
 import {
   clearStoredAccessKey,
@@ -193,6 +195,7 @@ export interface SfuStoreState {
   focusedLevel: OrgLevel | null;
   vacanciesOnly: boolean;
   expandedIds: string[];
+  activeBranchNodeId: string | null;
   highlightedNodeId: string | null;
   selectedNodeId: string | null;
   gaugesCollapsed: boolean;
@@ -207,6 +210,7 @@ export interface SfuStoreState {
   focusNodeRequest: {
     nodeId: string;
     includeChildren?: boolean;
+    fitTopLevel?: boolean;
     nonce: number;
   } | null;
 
@@ -239,7 +243,11 @@ export interface SfuStoreState {
   setFocusedLevel: (level: OrgLevel | null) => void;
   toggleVacanciesOnly: () => void;
 
-  toggleExpandNode: (nodeId: string) => void;
+  toggleExpandNode: (
+    nodeId: string,
+    options?: { keepSiblings?: boolean },
+  ) => void;
+  collapseToBreadcrumbNode: (nodeId: string | null) => void;
   expandAll: () => void;
   collapseAll: () => void;
   requestFitView: () => void;
@@ -506,6 +514,7 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
   focusedLevel: null,
   vacanciesOnly: false,
   expandedIds: [],
+  activeBranchNodeId: null,
   highlightedNodeId: null,
   selectedNodeId: null,
   gaugesCollapsed: true,
@@ -564,6 +573,7 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
       resolvedPair: EMPTY_PAIR,
       selectedNodeId: null,
       expandedIds: [],
+      activeBranchNodeId: null,
       conflictModalOpen: false,
       hiresDrawerOpen: false,
     });
@@ -772,6 +782,7 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
       selectedLines: nextLines,
       selectedNodeId: null,
       expandedIds: [],
+      activeBranchNodeId: null,
       focusedLevel: null,
       fitViewNonce: prev.fitViewNonce + 1,
     }));
@@ -1084,6 +1095,7 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
           gaugesCollapsed: prefs.gaugesCollapsed,
           theme: prefs.theme,
           expandedIds: [],
+          activeBranchNodeId: null,
           fitViewNonce: state.fitViewNonce + 1,
         }));
 
@@ -1164,6 +1176,7 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
         gaugesCollapsed: prefs.gaugesCollapsed,
         theme: prefs.theme,
         expandedIds: [],
+        activeBranchNodeId: null,
         conflictModalOpen: false,
         fitViewNonce: state.fitViewNonce + 1,
       }));
@@ -1229,6 +1242,7 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
             selectedLines: nextLines,
             focusedLevel: null,
             expandedIds: [],
+            activeBranchNodeId: null,
             selectedNodeId: null,
             highlightedNodeId: null,
             fitViewNonce: prev.fitViewNonce + 1,
@@ -1358,6 +1372,7 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
           selectedLines: nextLines,
           focusedLevel: null,
           expandedIds: [],
+          activeBranchNodeId: null,
           selectedNodeId: null,
           highlightedNodeId: null,
           conflictModalOpen:
@@ -1527,6 +1542,7 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
           ? {
               focusedLevel: null,
               expandedIds: [],
+              activeBranchNodeId: null,
               selectedNodeId: null,
               highlightedNodeId: null,
               conflictModalOpen:
@@ -1605,7 +1621,7 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
             ? state.selectedNodeId
             : null,
         ...(kind === 'structure'
-          ? { expandedIds: [], focusedLevel: null, fitViewNonce: state.fitViewNonce + 1 }
+          ? { expandedIds: [], activeBranchNodeId: null, focusedLevel: null, fitViewNonce: state.fitViewNonce + 1 }
           : {}),
       }));
     } catch (err) {
@@ -1640,6 +1656,7 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
         focusedLevel: null,
         vacanciesOnly: false,
         expandedIds: [],
+        activeBranchNodeId: null,
         highlightedNodeId: null,
         selectedNodeId: null,
       });
@@ -1689,6 +1706,7 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
         selectedLines: nextLines,
         focusedLevel: null,
         expandedIds: [],
+        activeBranchNodeId: null,
         selectedNodeId: null,
         highlightedNodeId: null,
         fitViewNonce: prev.fitViewNonce + 1,
@@ -1780,6 +1798,7 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
     if (!nextLevel || !state.dataset || !state.metrics) {
       set((prev) => ({
         focusedLevel: null,
+        activeBranchNodeId: null,
         expandedIds: nextLevel === null ? [] : prev.expandedIds,
         fitViewNonce: prev.fitViewNonce + 1,
       }));
@@ -1793,6 +1812,7 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
     );
     set((prev) => ({
       focusedLevel: nextLevel,
+      activeBranchNodeId: null,
       expandedIds,
       fitViewNonce: prev.fitViewNonce + 1,
     }));
@@ -1814,31 +1834,110 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
     });
   },
 
-  toggleExpandNode: (nodeId) => {
+  toggleExpandNode: (nodeId, options) => {
     set((prev) => {
+      const dataset = prev.dataset;
       const exists = prev.expandedIds.includes(nodeId);
-      const nextExpandedIds = exists
-        ? prev.expandedIds.filter((id) => id !== nodeId)
-        : [...prev.expandedIds, nodeId];
-      if (!exists && prev.expandedIds.length === 0) {
+      const nextNonce = (prev.focusNodeRequest?.nonce ?? 0) + 1;
+
+      if (exists) {
+        // Collapsing: close nodeId and all descendants
+        const toClose = dataset
+          ? getDescendantIds(dataset, nodeId)
+          : new Set<string>([nodeId]);
+        const nextExpandedIds = prev.expandedIds.filter((id) => !toClose.has(id));
+        const parentId = dataset?.positionsById[nodeId]?.parentId ?? null;
+
+        if (parentId) {
+          return {
+            expandedIds: nextExpandedIds,
+            activeBranchNodeId: parentId,
+            focusedLevel: null,
+            focusNodeRequest: {
+              nodeId: parentId,
+              includeChildren: true,
+              nonce: nextNonce,
+            },
+          };
+        }
+
+        // Top-level node collapsed
+        if (nextExpandedIds.length === 0) {
+          return {
+            expandedIds: nextExpandedIds,
+            activeBranchNodeId: null,
+            focusedLevel: null,
+            fitViewNonce: prev.fitViewNonce + 1,
+          };
+        }
+
         return {
           expandedIds: nextExpandedIds,
+          activeBranchNodeId: null,
+          focusedLevel: null,
           focusNodeRequest: {
             nodeId,
-            includeChildren: true,
-            nonce: (prev.focusNodeRequest?.nonce ?? 0) + 1,
+            fitTopLevel: true,
+            nonce: nextNonce,
           },
         };
       }
-      if (exists && nextExpandedIds.length === 0) {
-        return {
-          expandedIds: nextExpandedIds,
-          fitViewNonce: prev.fitViewNonce + 1,
-        };
+
+      // Expanding
+      let nextExpandedIds: string[];
+      if (options?.keepSiblings || !dataset) {
+        nextExpandedIds = [...prev.expandedIds, nodeId];
+      } else {
+        const siblings = getSiblingIds(dataset, nodeId);
+        const toClose = new Set<string>();
+        for (const sibId of siblings) {
+          for (const id of getDescendantIds(dataset, sibId)) {
+            toClose.add(id);
+          }
+        }
+        const ancestorSet = new Set(getAncestorIds(dataset, nodeId));
+        const kept = prev.expandedIds.filter(
+          (id) => !toClose.has(id) || ancestorSet.has(id),
+        );
+        nextExpandedIds = kept.includes(nodeId) ? kept : [...kept, nodeId];
       }
+
       return {
         expandedIds: nextExpandedIds,
+        activeBranchNodeId: nodeId,
+        focusedLevel: null,
+        focusNodeRequest: {
+          nodeId,
+          includeChildren: true,
+          nonce: nextNonce,
+        },
       };
+    });
+  },
+
+  collapseToBreadcrumbNode: (nodeId) => {
+    const { dataset, focusNodeRequest } = get();
+    if (!nodeId || !dataset || !dataset.positionsById[nodeId]) {
+      set((prev) => ({
+        expandedIds: [],
+        activeBranchNodeId: null,
+        focusedLevel: null,
+        fitViewNonce: prev.fitViewNonce + 1,
+      }));
+      return;
+    }
+
+    const ancestors = getAncestorIds(dataset, nodeId).reverse();
+    const nextExpandedIds = [...ancestors, nodeId];
+    set({
+      expandedIds: nextExpandedIds,
+      activeBranchNodeId: nodeId,
+      focusedLevel: null,
+      focusNodeRequest: {
+        nodeId,
+        includeChildren: true,
+        nonce: (focusNodeRequest?.nonce ?? 0) + 1,
+      },
     });
   },
 
@@ -1859,6 +1958,7 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
     );
     set((prev) => ({
       expandedIds,
+      activeBranchNodeId: null,
       fitViewNonce: prev.fitViewNonce + 1,
     }));
   },
@@ -1866,6 +1966,7 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
   collapseAll: () => {
     set((prev) => ({
       expandedIds: [],
+      activeBranchNodeId: null,
       focusedLevel: null,
       fitViewNonce: prev.fitViewNonce + 1,
     }));
@@ -1876,8 +1977,7 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
   },
 
   jumpToNode: (nodeId) => {
-    const { dataset, metrics, vacanciesOnly, expandedIds, focusNodeRequest } =
-      get();
+    const { dataset, metrics, vacanciesOnly, focusNodeRequest } = get();
     if (!dataset || !metrics || !dataset.positionsById[nodeId]) return;
 
     let nextVacanciesOnly = vacanciesOnly;
@@ -1892,15 +1992,18 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
       }
     }
 
-    const ancestors = getAncestorIds(dataset, nodeId);
-    const mergedExpanded = Array.from(new Set([...expandedIds, ...ancestors]));
+    // Open ONLY the ancestor path to the searched result
+    const ancestors = getAncestorIds(dataset, nodeId).reverse();
 
     set({
       vacanciesOnly: nextVacanciesOnly,
-      expandedIds: mergedExpanded,
+      expandedIds: ancestors,
+      activeBranchNodeId: nodeId,
+      focusedLevel: null,
       highlightedNodeId: nodeId,
       focusNodeRequest: {
         nodeId,
+        includeChildren: false,
         nonce: (focusNodeRequest?.nonce ?? 0) + 1,
       },
     });

@@ -6,13 +6,16 @@ import type {
   ParsedDataset,
 } from '../types/domain.ts';
 
-export const MANAGER_NODE_WIDTH = 276;
-export const MANAGER_NODE_HEIGHT = 160;
-export const REP_NODE_WIDTH = 256;
-export const REP_NODE_HEIGHT = 128;
-export const REP_INDENT_X = 20;
-export const REP_TOP_GAP = 24;
-export const REP_VERTICAL_GAP = 14;
+export const MANAGER_NODE_WIDTH = 292;
+export const MANAGER_NODE_HEIGHT = 176;
+export const REP_NODE_WIDTH = 268;
+export const REP_NODE_HEIGHT = 136;
+export const REP_COL_GAP = 28;
+export const REP_COL_GUTTER = 22;
+export const REP_RAIL_OFFSET = 14;
+export const REP_TOP_GAP = 32;
+export const REP_ROW_GAP = 16;
+export const MAX_REP_GRID_COLUMNS = 3;
 export const ROOT_GRID_GAP_X = 24;
 export const ROOT_GRID_GAP_Y = 24;
 export const ROOT_GRID_MARGIN = 24;
@@ -36,6 +39,8 @@ export interface LayoutEdgeItem {
   sourceHandle: string;
   targetHandle: string;
   isRepEdge: boolean;
+  busY?: number;
+  railX?: number;
 }
 
 export interface HybridTreeLayoutInput {
@@ -45,6 +50,7 @@ export interface HybridTreeLayoutInput {
   expandedIds: Set<string>;
   vacanciesOnly: boolean;
   rootGridColumns?: number;
+  maxRepGridColumns?: number;
 }
 
 export interface HybridTreeLayoutResult {
@@ -53,6 +59,51 @@ export interface HybridTreeLayoutResult {
   totalVisibleCount: number;
   visibleVacantCount: number;
   isRootGrid: boolean;
+}
+
+export function computeRepGridColumns(
+  repCount: number,
+  maxRepGridColumns = MAX_REP_GRID_COLUMNS,
+): number {
+  if (repCount <= 0) return 0;
+  const desired = repCount <= 3 ? 1 : repCount <= 8 ? 2 : 3;
+  const cap = Math.max(1, Math.min(MAX_REP_GRID_COLUMNS, maxRepGridColumns));
+  return Math.max(1, Math.min(repCount, desired, cap));
+}
+
+export function getDescendantIds(
+  dataset: ParsedDataset,
+  nodeId: string,
+): Set<string> {
+  const result = new Set<string>();
+  const stack: string[] = [nodeId];
+  while (stack.length > 0) {
+    const currentId = stack.pop()!;
+    if (result.has(currentId)) continue;
+    result.add(currentId);
+    const node = dataset.positionsById[currentId];
+    if (!node) continue;
+    for (const childId of node.childIds) {
+      if (!result.has(childId)) {
+        stack.push(childId);
+      }
+    }
+  }
+  return result;
+}
+
+export function getSiblingIds(
+  dataset: ParsedDataset,
+  nodeId: string,
+): string[] {
+  const node = dataset.positionsById[nodeId];
+  if (!node) return [];
+  if (node.parentId === null) {
+    return dataset.rootIds.filter((id) => id !== nodeId);
+  }
+  const parent = dataset.positionsById[node.parentId];
+  if (!parent) return [];
+  return parent.childIds.filter((id) => id !== nodeId);
 }
 
 export function getAncestorIds(dataset: ParsedDataset, nodeId: string): string[] {
@@ -273,6 +324,50 @@ export function buildHybridTreeLayout(
     };
   }
 
+  // Precompute rep grid reservations so Dagre gives each DM team its true width
+  const managersWithManagerChildren = new Set<string>();
+  for (const edge of managerEdges) {
+    managersWithManagerChildren.add(edge.source);
+  }
+
+  interface RepGridSpec {
+    repIds: string[];
+    cols: number;
+    rows: number;
+    contentWidth: number;
+    gridHeight: number;
+    reservedWidth: number;
+    reservedHeight: number;
+  }
+
+  const repGridByManager = new Map<string, RepGridSpec>();
+  for (const [managerId, repIds] of expandedDmRepChildren.entries()) {
+    const cols = computeRepGridColumns(repIds.length, input.maxRepGridColumns);
+    const rows = Math.ceil(repIds.length / cols);
+    const contentWidth = cols * REP_NODE_WIDTH + (cols - 1) * REP_COL_GAP;
+    const gridHeight =
+      REP_TOP_GAP + rows * REP_NODE_HEIGHT + (rows - 1) * REP_ROW_GAP;
+    const reservedWidth = Math.max(
+      MANAGER_NODE_WIDTH,
+      contentWidth + REP_COL_GUTTER * 2,
+    );
+    // Keep height at MANAGER_NODE_HEIGHT when no non-rep manager children sit below
+    // so sibling DMs in the same rank remain horizontally top-aligned.
+    const reservedHeight = managersWithManagerChildren.has(managerId)
+      ? MANAGER_NODE_HEIGHT + gridHeight
+      : MANAGER_NODE_HEIGHT;
+
+    repGridByManager.set(managerId, {
+      repIds,
+      cols,
+      rows,
+      contentWidth,
+      gridHeight,
+      reservedWidth,
+      reservedHeight,
+    });
+  }
+
   // Step 1: Dagre TB layout for visible managers only (BUM -> LM -> AM -> DM)
   const g = new dagre.graphlib.Graph();
   g.setDefaultEdgeLabel(() => ({}));
@@ -285,7 +380,11 @@ export function buildHybridTreeLayout(
   });
 
   for (const id of visibleManagers.keys()) {
-    g.setNode(id, { width: MANAGER_NODE_WIDTH, height: MANAGER_NODE_HEIGHT });
+    const spec = repGridByManager.get(id);
+    g.setNode(id, {
+      width: spec ? spec.reservedWidth : MANAGER_NODE_WIDTH,
+      height: spec ? spec.reservedHeight : MANAGER_NODE_HEIGHT,
+    });
   }
 
   for (const edge of managerEdges) {
@@ -301,8 +400,11 @@ export function buildHybridTreeLayout(
   for (const [id, info] of visibleManagers.entries()) {
     const pos = g.node(id);
     if (!pos) continue;
+    const spec = repGridByManager.get(id);
+    const reservedHeight = spec ? spec.reservedHeight : MANAGER_NODE_HEIGHT;
     const topLeftX = pos.x - MANAGER_NODE_WIDTH / 2;
-    const topLeftY = pos.y - MANAGER_NODE_HEIGHT / 2;
+    // Anchor manager card at the top of its reserved Dagre box
+    const topLeftY = pos.y - reservedHeight / 2;
 
     if (nodeMetricsById[id]?.isVacant) {
       visibleVacantCount++;
@@ -318,23 +420,28 @@ export function buildHybridTreeLayout(
       isRep: false,
     });
 
-    // Step 2: Stack Reps vertically in a compact column beneath their expanded DM
-    const repChildren = expandedDmRepChildren.get(id);
-    if (repChildren && repChildren.length > 0) {
-      for (let i = 0; i < repChildren.length; i++) {
-        const repId = repChildren[i];
+    // Step 2: Place Reps in a horizontally centered multi-column grid beneath their DM
+    if (spec && spec.repIds.length > 0) {
+      const dmCenterX = topLeftX + MANAGER_NODE_WIDTH / 2;
+      const gridStartX = dmCenterX - spec.contentWidth / 2;
+      const busY = topLeftY + MANAGER_NODE_HEIGHT + REP_TOP_GAP / 2;
+
+      for (let i = 0; i < spec.repIds.length; i++) {
+        const repId = spec.repIds[i];
         if (!repId) continue;
 
         if (nodeMetricsById[repId]?.isVacant) {
           visibleVacantCount++;
         }
 
-        const repX = topLeftX + REP_INDENT_X;
+        const col = i % spec.cols;
+        const row = Math.floor(i / spec.cols);
+        const repX = gridStartX + col * (REP_NODE_WIDTH + REP_COL_GAP);
         const repY =
           topLeftY +
           MANAGER_NODE_HEIGHT +
           REP_TOP_GAP +
-          i * (REP_NODE_HEIGHT + REP_VERTICAL_GAP);
+          row * (REP_NODE_HEIGHT + REP_ROW_GAP);
 
         nodes.push({
           id: repId,
@@ -350,9 +457,11 @@ export function buildHybridTreeLayout(
           id: `${id}->${repId}`,
           source: id,
           target: repId,
-          sourceHandle: 'bottom-spine',
+          sourceHandle: 'bottom',
           targetHandle: 'left',
           isRepEdge: true,
+          busY,
+          railX: repX - REP_RAIL_OFFSET,
         });
       }
     }

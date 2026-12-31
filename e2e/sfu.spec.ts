@@ -298,7 +298,7 @@ test('end-to-end SFU workflow: upload, hire, DQ, export/import, dark mode', asyn
   await expect(repCard).toContainText('2 active');
 });
 
-test('org tree fullscreen mode supports layered Escape and exit button', async ({
+test('org tree fullscreen mode keeps toolbar, breadcrumb, search, line filter and supports layered Escape', async ({
   page,
 }) => {
   await page.goto('/');
@@ -311,6 +311,8 @@ test('org tree fullscreen mode supports layered Escape and exit button', async (
     name: 'Exit fullscreen',
   });
   const fullscreenRoot = page.locator('[data-org-fullscreen="true"]');
+  const toolbar = page.getByTestId('org-tree-toolbar');
+  const breadcrumb = page.getByTestId('org-tree-breadcrumb');
   const controls = page.locator('.react-flow__controls');
   const minimap = page.locator('.react-flow__minimap');
 
@@ -318,8 +320,15 @@ test('org tree fullscreen mode supports layered Escape and exit button', async (
   await fullscreenBtn.click();
 
   await expect(fullscreenRoot).toBeVisible();
-  await expect(expandAllBtn).toBeHidden();
+  // Toolbar, breadcrumb, compact Search, and Line filter stay visible in fullscreen
+  await expect(toolbar).toBeVisible();
+  await expect(expandAllBtn).toBeVisible();
+  await expect(breadcrumb).toBeVisible();
   await expect(exitFullscreenBtn).toBeVisible();
+  await expect(
+    toolbar.getByRole('textbox', { name: 'Search position by name' }),
+  ).toBeVisible();
+  await expect(toolbar.getByRole('button', { name: /All lines/i })).toBeVisible();
   await expect(controls).toBeVisible();
   await expect(controls.locator('.react-flow__controls-zoomin')).toBeVisible();
   await expect(controls.locator('.react-flow__controls-zoomout')).toBeVisible();
@@ -337,13 +346,13 @@ test('org tree fullscreen mode supports layered Escape and exit button', async (
   await expect(detailDialog).toBeHidden();
   await expect(fullscreenRoot).toBeVisible();
 
-  // Second Escape exits fullscreen and restores the toolbar
+  // Second Escape exits fullscreen and restores normal layout
   await page.keyboard.press('Escape');
   await expect(fullscreenRoot).toHaveCount(0);
   await expect(expandAllBtn).toBeVisible();
   await expect(fullscreenBtn).toBeVisible();
 
-  // Re-enter fullscreen and exit using the floating button
+  // Re-enter fullscreen and exit using the toolbar Exit fullscreen button
   await fullscreenBtn.click();
   await expect(fullscreenRoot).toBeVisible();
   await exitFullscreenBtn.click();
@@ -455,74 +464,64 @@ test('primary header stays single-row with Upload dropdown at 1440px and 1100px'
   await page.getByRole('button', { name: 'Close data quality drawer' }).click();
 });
 
-test('sticky upper-left controls, growing canvas scrollbar, pinned minimap, and PNG snapshot', async ({
+test('fixed-height canvas avoids double scrolling, shows breadcrumb and pinned HUD, and exports whole-branch PNG', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1280, height: 620 });
+  await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('/');
   await page.getByTestId('empty-structure-input').setInputFiles(ffPath);
   await expect(page.getByText('Utilization (Active %) by Level')).toBeVisible();
 
   const toolbar = page.getByTestId('org-tree-toolbar');
+  const breadcrumb = page.getByTestId('org-tree-breadcrumb');
   const canvas = page.getByTestId('org-tree-canvas');
   const controls = page.locator('.react-flow__controls');
   const minimap = page.locator('.react-flow__minimap');
   const expandAllBtn = page.getByRole('button', { name: 'Expand all' });
-  const fullscreenBtn = page.getByRole('button', { name: 'Fullscreen' });
   const snapshotBtn = page.getByRole('button', { name: 'Snapshot' });
 
-  // Upper-left Controls sit near the top-left of the canvas (right below toolbar)
-  const toolbarBoxInitial = await toolbar.boundingBox();
-  const controlsBoxInitial = await controls.boundingBox();
-  expect(toolbarBoxInitial).not.toBeNull();
-  expect(controlsBoxInitial).not.toBeNull();
-  expect(controlsBoxInitial!.x).toBeLessThan(80);
-  expect(controlsBoxInitial!.y).toBeGreaterThanOrEqual(
-    toolbarBoxInitial!.y + toolbarBoxInitial!.height - 1,
+  await expect(toolbar).toBeVisible();
+  await expect(breadcrumb).toBeVisible();
+  await expect(breadcrumb).toContainText('All BUMs');
+
+  // Breadcrumb sits directly below toolbar and never overlaps canvas
+  const toolbarBox = await toolbar.boundingBox();
+  const breadcrumbBox = await breadcrumb.boundingBox();
+  const canvasBox = await canvas.boundingBox();
+  expect(toolbarBox).not.toBeNull();
+  expect(breadcrumbBox).not.toBeNull();
+  expect(canvasBox).not.toBeNull();
+  expect(breadcrumbBox!.y).toBeGreaterThanOrEqual(
+    toolbarBox!.y + toolbarBox!.height - 1,
   );
-  expect(controlsBoxInitial!.y).toBeLessThan(310);
+  expect(canvasBox!.y).toBeGreaterThanOrEqual(
+    breadcrumbBox!.y + breadcrumbBox!.height - 1,
+  );
 
-  // Measure collapsed canvas height, then expand all levels
-  const collapsedCanvasBox = await canvas.boundingBox();
-  expect(collapsedCanvasBox).not.toBeNull();
-
+  // Page does not scroll vertically even after expanding all nodes
   await expandAllBtn.click();
-  await page.waitForTimeout(350);
+  await page.waitForTimeout(450);
 
-  const expandedCanvasBox = await canvas.boundingBox();
-  expect(expandedCanvasBox).not.toBeNull();
-  expect(expandedCanvasBox!.height).toBeGreaterThan(
-    collapsedCanvasBox!.height + 200,
-  );
-
-  // Scroll the main window down and verify toolbar, Controls, and MiniMap stay pinned
-  const maxWindowScroll = await page.evaluate(
+  const pageOverflow1366 = await page.evaluate(
     () => document.documentElement.scrollHeight - window.innerHeight,
   );
-  expect(maxWindowScroll).toBeGreaterThan(200);
+  expect(pageOverflow1366).toBeLessThanOrEqual(1);
 
-  await page.evaluate((y) => window.scrollTo(0, y), Math.min(350, maxWindowScroll));
-  await page.waitForTimeout(100);
+  const canvasBoxExpanded = await canvas.boundingBox();
+  expect(canvasBoxExpanded!.height).toBeCloseTo(canvasBox!.height, 0);
 
-  const toolbarBoxScrolled = await toolbar.boundingBox();
-  const controlsBoxScrolled = await controls.boundingBox();
-  const minimapBoxScrolled = await minimap.boundingBox();
-  expect(toolbarBoxScrolled!.y).toBeGreaterThanOrEqual(-1);
-  expect(toolbarBoxScrolled!.y).toBeLessThanOrEqual(2);
-  expect(controlsBoxScrolled!.y).toBeGreaterThanOrEqual(
-    toolbarBoxScrolled!.y + toolbarBoxScrolled!.height - 1,
-  );
-  expect(controlsBoxScrolled!.y).toBeLessThanOrEqual(
-    toolbarBoxScrolled!.y + toolbarBoxScrolled!.height + 24,
-  );
-  expect(minimapBoxScrolled!.y + minimapBoxScrolled!.height).toBeLessThanOrEqual(
-    622,
-  );
-  expect(minimapBoxScrolled!.y + minimapBoxScrolled!.height).toBeGreaterThanOrEqual(
-    580,
-  );
+  await expect(controls).toBeVisible();
+  await expect(minimap).toBeVisible();
 
-  // Click Snapshot and verify a valid timestamped PNG download is produced
+  // Also check 1920x1080 viewport has zero double scroll
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.waitForTimeout(250);
+  const pageOverflow1920 = await page.evaluate(
+    () => document.documentElement.scrollHeight - window.innerHeight,
+  );
+  expect(pageOverflow1920).toBeLessThanOrEqual(1);
+
+  // Snapshot exports a valid timestamped PNG with whole open branch
   const downloadPromise = page.waitForEvent('download');
   await snapshotBtn.click();
   const download = await downloadPromise;
@@ -533,41 +532,270 @@ test('sticky upper-left controls, growing canvas scrollbar, pinned minimap, and 
   expect(downloadedPath).not.toBeNull();
   const bytes = fs.readFileSync(downloadedPath!);
   expect(bytes.length).toBeGreaterThan(1000);
-  // PNG magic header: 0x89 0x50 0x4E 0x47
   expect(bytes[0]).toBe(0x89);
   expect(bytes[1]).toBe(0x50);
   expect(bytes[2]).toBe(0x4e);
   expect(bytes[3]).toBe(0x47);
+});
 
-  // Fullscreen mode should also scroll vertically with pinned Controls, Exit fullscreen, and MiniMap
-  await fullscreenBtn.click();
+test('TV mode enlarges toolbar/breadcrumb, enforces zoom >= 1.0, and preserves unsaved dialog input on native fullscreen exit', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto('/');
+  await page.getByTestId('empty-structure-input').setInputFiles(ffPath);
+  await expect(page.getByText('Utilization (Active %) by Level')).toBeVisible();
+
+  const toolbar = page.getByTestId('org-tree-toolbar');
+  const breadcrumb = page.getByTestId('org-tree-breadcrumb');
+  const tvBtn = page.getByRole('button', { name: 'TV mode' });
   const fullscreenRoot = page.locator('[data-org-fullscreen="true"]');
-  const exitFullscreenBtn = page.getByRole('button', {
-    name: 'Exit fullscreen',
-  });
+
+  const normalToolbarH = (await toolbar.boundingBox())!.height;
+  const normalBreadcrumbH = (await breadcrumb.boundingBox())!.height;
+
+  // Enter TV mode
+  await tvBtn.click();
+  await page.waitForTimeout(450);
+
   await expect(fullscreenRoot).toBeVisible();
+  await expect(tvBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(fullscreenRoot).toHaveAttribute('data-tv-mode', 'true');
 
-  const maxFsScroll = await fullscreenRoot.evaluate(
-    (el) => el.scrollHeight - el.clientHeight,
-  );
-  expect(maxFsScroll).toBeGreaterThan(200);
+  // Toolbar and breadcrumb are enlarged in TV mode
+  const tvToolbarH = (await toolbar.boundingBox())!.height;
+  const tvBreadcrumbH = (await breadcrumb.boundingBox())!.height;
+  expect(tvToolbarH).toBeGreaterThan(normalToolbarH);
+  expect(tvBreadcrumbH).toBeGreaterThan(normalBreadcrumbH);
 
-  await fullscreenRoot.evaluate(
-    (el, y) => el.scrollTo(0, y),
-    Math.min(350, maxFsScroll),
-  );
+  // Viewport scale in TV mode is >= 1.0
+  const tvZoom = await page.evaluate(() => {
+    const vp = document.querySelector('.react-flow__viewport') as HTMLElement | null;
+    if (!vp) return 0;
+    const match = vp.style.transform.match(/scale\(([\d.]+)\)/);
+    return match ? Number(match[1]) : 0;
+  });
+  expect(tvZoom).toBeGreaterThanOrEqual(0.99);
+
+  // Expand down to Vacant Rep 1 and open the hire dialog with unsaved input
+  await page.getByRole('button', { name: 'Expand all' }).click();
+  await page.waitForTimeout(400);
+  await page.getByText('Vacant Rep 1').click();
+
+  const detailDialog = page.getByRole('dialog', {
+    name: /Vacant Rep 1 details/i,
+  });
+  await expect(detailDialog).toBeVisible();
+  const nameInput = detailDialog.getByLabel(/Employee Name/i);
+  await nameInput.fill('Unsaved Candidate');
+
+  // Simulate native browser Esc exiting fullscreen while dialog is open
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      get: () => document.documentElement,
+    });
+    document.dispatchEvent(new Event('fullscreenchange'));
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      get: () => null,
+    });
+    document.dispatchEvent(new Event('fullscreenchange'));
+  });
+
   await page.waitForTimeout(100);
 
-  const fsControlsBox = await controls.boundingBox();
-  const fsExitBox = await exitFullscreenBtn.boundingBox();
-  const fsMinimapBox = await minimap.boundingBox();
-  expect(fsControlsBox!.y).toBeGreaterThanOrEqual(0);
-  expect(fsControlsBox!.y).toBeLessThanOrEqual(24);
-  expect(fsExitBox!.y).toBeGreaterThanOrEqual(0);
-  expect(fsExitBox!.y).toBeLessThanOrEqual(24);
-  expect(fsMinimapBox!.y + fsMinimapBox!.height).toBeLessThanOrEqual(622);
-  expect(fsMinimapBox!.y + fsMinimapBox!.height).toBeGreaterThanOrEqual(580);
-
-  await exitFullscreenBtn.click();
+  // Dialog remains open with unsaved input intact while TV mode turns off
+  await expect(detailDialog).toBeVisible();
+  await expect(nameInput).toHaveValue('Unsaved Candidate');
   await expect(fullscreenRoot).toHaveCount(0);
+  await expect(tvBtn).toHaveAttribute('aria-pressed', 'false');
+
+  // Close dialog cleanly with Escape now that native fullscreen exit guard has elapsed
+  await page.waitForTimeout(250);
+  await page.keyboard.press('Escape');
+  await expect(detailDialog).toBeHidden();
+});
+
+test('single-branch accordion, Shift+Click multi-branch, breadcrumb collapse, and 3-col rep grid', async ({
+  page,
+}) => {
+  const multiDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sfu-e2e-multi-'));
+  const multiFfPath = path.join(multiDir, 'FFAllocation_Multi_202612.xlsx');
+  try {
+    const rows: Array<Array<string | number>> = [
+      [
+        'PositionID',
+        'BrickID',
+        'Brick',
+        'Line',
+        'Share',
+        'Date',
+        'HiringDate',
+        'Emp1Name',
+        'Emp2Name',
+        'Emp3Name',
+        'Emp4Name',
+        'Emp5Name',
+        'Emp1Code',
+        'Emp1Username',
+        'Emp2Username',
+        'Emp3Username',
+        'Emp4Username',
+        'Emp5Username',
+      ],
+    ];
+    for (let i = 1; i <= 10; i++) {
+      rows.push([
+        `P1_${i}`,
+        `B1_${i}`,
+        `Brick ${i}`,
+        'LineA',
+        1,
+        202612,
+        20240115,
+        `Alpha Rep ${i}`,
+        'DM Alpha',
+        'AM Alpha',
+        'LM Alpha',
+        'BUM Alpha',
+        `A${i}`,
+        `alpha_rep_${i}`,
+        'dm_alpha',
+        'am_alpha',
+        'lm_alpha',
+        'bum_alpha',
+      ]);
+    }
+    rows.push([
+      'P2_1',
+      'B2_1',
+      'Brick Z',
+      'LineA',
+      1,
+      202612,
+      20240115,
+      'Beta Rep 1',
+      'DM Beta',
+      'AM Beta',
+      'LM Beta',
+      'BUM Beta',
+      'B1',
+      'beta_rep_1',
+      'dm_beta',
+      'am_beta',
+      'lm_beta',
+      'bum_beta',
+    ]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), 'FFAllocation');
+    fs.writeFileSync(
+      multiFfPath,
+      XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer,
+    );
+
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto('/');
+    await page.getByTestId('empty-structure-input').setInputFiles(multiFfPath);
+    await expect(page.getByText('BUM Alpha')).toBeVisible();
+
+    const breadcrumb = page.getByTestId('org-tree-breadcrumb');
+    await expect(breadcrumb).toContainText('All BUMs');
+
+    // Expand BUM Alpha -> LM Alpha -> AM Alpha -> DM Alpha
+    await page.locator('[data-id="bum_alpha"] button[aria-label="Expand team"]').click();
+    await expect(breadcrumb).toContainText('BUM Alpha');
+    await page.locator('[data-id="lm_alpha"] button[aria-label="Expand team"]').click();
+    await expect(breadcrumb).toContainText('LM Alpha');
+    await page.locator('[data-id="am_alpha"] button[aria-label="Expand team"]').click();
+    await expect(breadcrumb).toContainText('AM Alpha');
+    await page.locator('[data-id="dm_alpha"] button[aria-label="Expand team"]').click();
+    await expect(breadcrumb).toContainText('DM Alpha');
+    await page.waitForTimeout(450);
+
+    // Verify 10 reps under DM Alpha render in 3 columns with zero overlap
+    const repBoxes = await page.evaluate(() => {
+      const nodes = Array.from(
+        document.querySelectorAll('.react-flow__node[data-id^="alpha_rep_"]'),
+      );
+      return nodes.map((el) => {
+        const r = el.getBoundingClientRect();
+        return {
+          id: el.getAttribute('data-id') ?? '',
+          x: Math.round(r.x),
+          y: Math.round(r.y),
+          w: Math.round(r.width),
+          h: Math.round(r.height),
+        };
+      });
+    });
+    expect(repBoxes.length).toBeGreaterThanOrEqual(6);
+    // Manual Fit zooms out to reveal all 10 reps + sibling BUM Beta
+    await page.getByRole('button', { name: 'Fit', exact: true }).click();
+    await page.waitForTimeout(450);
+    const allRepBoxes = await page.evaluate(() => {
+      const nodes = Array.from(
+        document.querySelectorAll('.react-flow__node[data-id^="alpha_rep_"]'),
+      );
+      return nodes.map((el) => {
+        const r = el.getBoundingClientRect();
+        return {
+          id: el.getAttribute('data-id') ?? '',
+          x: Math.round(r.x),
+          y: Math.round(r.y),
+          w: Math.round(r.width),
+          h: Math.round(r.height),
+        };
+      });
+    });
+    expect(allRepBoxes).toHaveLength(10);
+    const distinctCols = new Set(allRepBoxes.map((b) => Math.round(b.x / 10)));
+    expect(distinctCols.size).toBe(3);
+    for (let i = 0; i < allRepBoxes.length; i++) {
+      for (let j = i + 1; j < allRepBoxes.length; j++) {
+        const a = allRepBoxes[i]!;
+        const b = allRepBoxes[j]!;
+        const overlap =
+          a.x < b.x + b.w - 1 &&
+          a.x + a.w > b.x + 1 &&
+          a.y < b.y + b.h - 1 &&
+          a.y + a.h > b.y + 1;
+        expect(overlap).toBe(false);
+      }
+    }
+
+    // Normal click on sibling BUM Beta closes BUM Alpha's branch
+    await page.locator('[data-id="bum_beta"] button[aria-label="Expand team"]').click();
+    await expect(page.locator('[data-id="lm_alpha"]')).toHaveCount(0);
+    await expect(page.locator('[data-id="lm_beta"]')).toBeVisible();
+    await expect(breadcrumb).toContainText('BUM Beta');
+
+    // Zoom out via Fit so both BUM Alpha and BUM Beta are clickable on screen
+    await page.getByRole('button', { name: 'Fit', exact: true }).click();
+    await page.waitForTimeout(450);
+
+    // Shift+Click on BUM Alpha opens it alongside BUM Beta
+    await page
+      .locator('[data-id="bum_alpha"] button[aria-label="Expand team"]')
+      .click({ modifiers: ['Shift'] });
+    await expect(page.locator('[data-id="lm_alpha"]')).toBeVisible();
+    await expect(breadcrumb).toContainText('BUM Alpha');
+    await page.getByRole('button', { name: 'Fit', exact: true }).click();
+    await page.waitForTimeout(450);
+    await expect(page.locator('[data-id="lm_beta"]')).toBeVisible();
+
+    // Clicking "All BUMs" in breadcrumb collapses all
+    await breadcrumb.getByRole('button', { name: 'All BUMs' }).click();
+    await expect(page.locator('[data-id="lm_alpha"]')).toHaveCount(0);
+    await expect(page.locator('[data-id="lm_beta"]')).toHaveCount(0);
+
+    // Search jump opens only the path to DM Alpha and highlights it
+    const searchInput = page.getByRole('textbox', { name: 'Search position by name' });
+    await searchInput.fill('DM Alpha');
+    await page.getByRole('option', { name: /DM Alpha/i }).click();
+    await expect(page.locator('[data-id="dm_alpha"]')).toBeVisible();
+    await expect(page.locator('[data-id="lm_beta"]')).toHaveCount(0);
+  } finally {
+    fs.rmSync(multiDir, { recursive: true, force: true });
+  }
 });
