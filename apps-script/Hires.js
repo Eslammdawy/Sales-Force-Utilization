@@ -90,9 +90,9 @@ function readAllHiresRaw_(ss) {
   return out;
 }
 
-/** Formats a raw hire row for API response, stripping sensitive fields for viewer. */
-function serializeHireRow_(raw, includeSensitive) {
-  var obj = {
+/** Formats a raw hire row for API response, including salary and undo metadata. */
+function serializeHireRow_(raw) {
+  return {
     hireId: raw.hireId,
     positionUsername: raw.positionUsername,
     level: raw.level,
@@ -104,23 +104,20 @@ function serializeHireRow_(raw, includeSensitive) {
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
     structureMonth: raw.structureMonth || '',
+    salaryEGP: raw.salaryEGP,
+    previousName: decodeTyped(raw.previousNameRaw),
+    previousHiringDate: decodeTyped(raw.previousHiringDateRaw),
+    previousOwnName: decodeTyped(raw.previousOwnNameRaw),
+    previousOwnHiringDate: decodeTyped(raw.previousOwnHiringDateRaw),
+    writtenHiringDate: decodeTyped(raw.writtenHiringDateRaw),
   };
-  if (includeSensitive) {
-    obj.salaryEGP = raw.salaryEGP;
-    obj.previousName = decodeTyped(raw.previousNameRaw);
-    obj.previousHiringDate = decodeTyped(raw.previousHiringDateRaw);
-    obj.previousOwnName = decodeTyped(raw.previousOwnNameRaw);
-    obj.previousOwnHiringDate = decodeTyped(raw.previousOwnHiringDateRaw);
-    obj.writtenHiringDate = decodeTyped(raw.writtenHiringDateRaw);
-  }
-  return obj;
 }
 
-function readAllHires_(ss, includeSensitive) {
+function readAllHires_(ss) {
   var rows = readAllHiresRaw_(ss);
   var out = new Array(rows.length);
   for (var i = 0; i < rows.length; i++) {
-    out[i] = serializeHireRow_(rows[i], includeSensitive);
+    out[i] = serializeHireRow_(rows[i]);
   }
   return out;
 }

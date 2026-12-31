@@ -2,7 +2,6 @@ import { useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import {
   AlertCircle,
   FileSpreadsheet,
-  KeyRound,
   Loader2,
   Lock,
   TrendingUp,
@@ -21,7 +20,6 @@ export function EmptyState() {
 
   const [dragKind, setDragKind] = useState<UploadKind | null>(null);
   const [dropError, setDropError] = useState<string | null>(null);
-  const [confirmForget, setConfirmForget] = useState(false);
 
   const isUploading = useSfuStore((s) => s.isUploading);
   const uploadMessage = useSfuStore((s) => s.uploadMessage);
@@ -30,7 +28,6 @@ export function EmptyState() {
   const syncStatus = useSfuStore((s) => s.syncStatus);
   const syncError = useSfuStore((s) => s.syncError);
   const syncFromSheets = useSfuStore((s) => s.syncFromSheets);
-  const forgetAccessKey = useSfuStore((s) => s.forgetAccessKey);
   const startUpload = useSfuStore((s) => s.startUpload);
 
   const onFile = (kind: UploadKind) => (e: ChangeEvent<HTMLInputElement>) => {
@@ -102,51 +99,15 @@ export function EmptyState() {
           )}
         </p>
 
-        {backendMode === 'live' && (
+        {backendMode === 'live' && syncStatus !== 'syncing' && (
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-            {syncStatus !== 'syncing' && (
-              <button
-                type="button"
-                onClick={() => void syncFromSheets({ force: true })}
-                className="inline-flex items-center gap-1.5 h-9 rounded-lg bg-indigo-600 px-4 text-xs font-semibold text-white hover:bg-indigo-700 cursor-pointer"
-              >
-                Retry Google Sheets Sync
-              </button>
-            )}
-
-            {!confirmForget ? (
-              <button
-                type="button"
-                onClick={() => setConfirmForget(true)}
-                className="inline-flex items-center gap-1.5 h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-red-50 dark:hover:bg-red-950/50 hover:text-red-700 dark:hover:text-red-300 hover:border-red-200 dark:hover:border-red-800 cursor-pointer"
-              >
-                <KeyRound className="h-3.5 w-3.5" />
-                Forget key
-              </button>
-            ) : (
-              <div className="inline-flex items-center gap-1.5 text-xs">
-                <span className="text-red-700 dark:text-red-300 font-medium">
-                  Clear key &amp; cache?
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConfirmForget(false);
-                    void forgetAccessKey();
-                  }}
-                  className="h-9 rounded-lg bg-red-600 px-3 font-semibold text-white hover:bg-red-700 cursor-pointer"
-                >
-                  Yes
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmForget(false)}
-                  className="h-9 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
-                >
-                  Cancel
-                </button>
-              </div>
-            )}
+            <button
+              type="button"
+              onClick={() => void syncFromSheets({ force: true })}
+              className="inline-flex items-center gap-1.5 h-9 rounded-lg bg-indigo-600 px-4 text-xs font-semibold text-white hover:bg-indigo-700 cursor-pointer"
+            >
+              Retry Google Sheets Sync
+            </button>
           </div>
         )}
 
@@ -253,7 +214,7 @@ export function EmptyState() {
           <Lock className="h-3.5 w-3.5 text-slate-400" />
           <span>
             {backendMode === 'live'
-              ? 'Synced from your private Google Sheet via access keys. Excel previews stay in memory only.'
+              ? 'Synced from your private Google Sheet. Excel previews stay in memory only.'
               : 'Processed strictly in your browser (Web Worker + IndexedDB). No data leaves your device.'}
           </span>
         </div>

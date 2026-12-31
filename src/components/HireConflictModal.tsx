@@ -15,7 +15,6 @@ import { cn, formatDateDisplay } from '../utils/formatters.ts';
 export function HireConflictModal() {
   const backendMode = useSfuStore((s) => s.backendMode);
   const viewMode = useSfuStore((s) => s.viewMode);
-  const role = useSfuStore((s) => s.role);
   const liveHireConflicts = useSfuStore((s) => s.liveHireConflicts);
   const saveLiveHire = useSfuStore((s) => s.saveLiveHire);
   const closeLiveHire = useSfuStore((s) => s.closeLiveHire);
@@ -40,7 +39,7 @@ export function HireConflictModal() {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const isLive = backendMode === 'live';
   const isOpen = isLive
-    ? conflictModalOpen && viewMode === 'live' && role === 'owner'
+    ? conflictModalOpen && viewMode === 'live'
     : conflictModalOpen && resolvedPair.isLatestStructureMonth;
   const closeModal = useCallback(
     () => {

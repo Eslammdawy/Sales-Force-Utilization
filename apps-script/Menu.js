@@ -1,16 +1,11 @@
 /**
- * Spreadsheet menu, triggers, key management UI, Publish action, and copy self-test.
- * Generated keys are displayed ONCE in a modal dialog — never written to cells or logs.
+ * Spreadsheet menu, triggers, Publish action, and copy self-test.
  */
 
 function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('SFU')
     .addItem('Publish new data', 'menuPublishNewData')
-    .addSeparator()
-    .addItem('Rotate owner key', 'menuRotateOwnerKey')
-    .addItem('Rotate viewer key', 'menuRotateViewerKey')
-    .addItem('Revoke viewer access', 'menuRevokeViewerAccess')
     .addSeparator()
     .addItem('Install onChange trigger', 'menuInstallOnChangeTrigger')
     .addItem('Run copy self-test', 'menuSelfTestOnCopy')
@@ -76,60 +71,6 @@ function menuPublishNewData() {
     ].join('\n'),
     ui.ButtonSet.OK,
   );
-}
-
-function showKeyOnceDialog_(title, key) {
-  var safeKey = key.replace(/[^a-zA-Z0-9_]/g, '');
-  var html = HtmlService.createHtmlOutput(
-    '<div style="font-family:system-ui,sans-serif;padding:12px;">' +
-      '<p style="font-size:13px;margin:0 0 8px;">Copy this key now. It will <strong>not</strong> be shown again and is not stored in any sheet cell or log.</p>' +
-      '<textarea id="k" readonly style="width:100%;height:74px;font-family:monospace;font-size:12px;padding:8px;">' +
-      safeKey +
-      '</textarea>' +
-      '<div style="margin-top:10px;text-align:right;">' +
-      '<button onclick="var t=document.getElementById(\'k\');t.select();document.execCommand(\'copy\');this.innerText=\'Copied!\';" style="padding:6px 14px;cursor:pointer;">Copy</button> ' +
-      '<button onclick="google.script.host.close()" style="padding:6px 14px;cursor:pointer;">Close</button>' +
-      '</div></div>',
-  )
-    .setWidth(460)
-    .setHeight(200);
-  SpreadsheetApp.getUi().showModalDialog(html, title);
-}
-
-function menuRotateOwnerKey() {
-  var ui = SpreadsheetApp.getUi();
-  var resp = ui.alert(
-    'Rotate owner key',
-    'This will immediately invalidate the current owner key. Continue?',
-    ui.ButtonSet.YES_NO,
-  );
-  if (resp !== ui.Button.YES) return;
-  var key = rotateKey_('owner');
-  showKeyOnceDialog_('New Owner Key (shown once)', key);
-}
-
-function menuRotateViewerKey() {
-  var ui = SpreadsheetApp.getUi();
-  var resp = ui.alert(
-    'Rotate viewer key',
-    'This will immediately invalidate your manager\'s current viewer key. Continue?',
-    ui.ButtonSet.YES_NO,
-  );
-  if (resp !== ui.Button.YES) return;
-  var key = rotateKey_('viewer');
-  showKeyOnceDialog_('New Viewer Key (shown once)', key);
-}
-
-function menuRevokeViewerAccess() {
-  var ui = SpreadsheetApp.getUi();
-  var resp = ui.alert(
-    'Revoke viewer access',
-    'This will delete the viewer key hash so your manager loses access immediately. Continue?',
-    ui.ButtonSet.YES_NO,
-  );
-  if (resp !== ui.Button.YES) return;
-  revokeViewer_();
-  ui.alert('SFU', 'Viewer access has been revoked.', ui.ButtonSet.OK);
 }
 
 /**

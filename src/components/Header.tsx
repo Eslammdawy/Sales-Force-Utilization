@@ -32,7 +32,6 @@ export function Header() {
   const uploadMessage = useSfuStore((s) => s.uploadMessage);
   const backendMode = useSfuStore((s) => s.backendMode);
   const viewMode = useSfuStore((s) => s.viewMode);
-  const role = useSfuStore((s) => s.role);
   const structureMonths = useSfuStore((s) => s.structureMonths);
   const salesMonths = useSfuStore((s) => s.salesMonths);
   const resolvedPair = useSfuStore((s) => s.resolvedPair);
@@ -49,7 +48,6 @@ export function Header() {
 
   const isLive = backendMode === 'live';
   const isPreview = isLive && viewMode === 'preview';
-  const isViewer = isLive && role === 'viewer';
 
   const startUpload = useSfuStore((s) => s.startUpload);
   const selectStructureMonth = useSfuStore((s) => s.selectStructureMonth);
@@ -73,7 +71,7 @@ export function Header() {
     ? remoteHires.some((h) => h.status !== 'active')
     : allHires.some((h) => Boolean(h.archived));
   const visibleConflictCount = isLive
-    ? isPreview || isViewer
+    ? isPreview
       ? 0
       : liveHireConflicts.length
     : resolvedPair.isLatestStructureMonth

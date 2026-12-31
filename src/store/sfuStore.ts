@@ -31,15 +31,9 @@ import {
   getSiblingIds,
 } from '../domain/treeLayout.ts';
 import {
-  clearStoredAccessKey,
-  getStoredAccessKey,
-  isLiveBackendConfigured,
-  setStoredAccessKey,
-} from '../remote/accessKey.ts';
-import {
   ApiError,
+  isLiveBackendConfigured,
   sheetsApi,
-  type AccessRole,
   type RemoteHireRow,
   type SaveHireRequest,
 } from '../remote/sheetsApi.ts';
@@ -160,9 +154,6 @@ export interface SfuStoreState {
   // Live Google Sheets backend state
   backendMode: BackendMode;
   viewMode: ViewMode;
-  accessKey: string | null;
-  role: AccessRole | null;
-  authError: string | null;
   syncStatus: SyncStatus;
   syncVersion: string | null;
   lastSyncedAt: string | null;
@@ -215,8 +206,6 @@ export interface SfuStoreState {
   } | null;
 
   hydrate: () => Promise<void>;
-  submitAccessKey: (key: string) => Promise<void>;
-  forgetAccessKey: () => Promise<void>;
   syncFromSheets: (opts?: { force?: boolean; silent?: boolean }) => Promise<void>;
   exitPreviewMode: () => void;
   saveLiveHire: (req: SaveHireRequest) => Promise<RemoteHireRow>;
@@ -329,35 +318,6 @@ function buildSheetResolvedPair(dataset: ParsedDataset | null): ResolvedMonthPai
 let lastFocusSyncMs = 0;
 
 export const useSfuStore = create<SfuStoreState>((set, get) => {
-  const handleUnauthorized = async (message?: string) => {
-    clearStoredAccessKey();
-    await sfuRepository.clearLiveCache().catch(() => undefined);
-    set({
-      accessKey: null,
-      role: null,
-      authError:
-        message ?? 'Access key was rejected or revoked. Please enter a valid key.',
-      syncStatus: 'idle',
-      syncVersion: null,
-      lastSyncedAt: null,
-      syncError: null,
-      liveFfResult: null,
-      liveSalesResult: null,
-      liveDmOwn: {},
-      liveDataset: null,
-      remoteHires: [],
-      liveHireConflicts: [],
-      dataset: null,
-      hiresByUsername: {},
-      hireConflicts: [],
-      metrics: null,
-      resolvedPair: EMPTY_PAIR,
-      selectedNodeId: null,
-      conflictModalOpen: false,
-      hiresDrawerOpen: false,
-    });
-  };
-
   const recomputeLiveView = (
     dataset: ParsedDataset | null,
     dmOwn: Record<string, DmOwnEntry>,
@@ -479,9 +439,6 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
 
   backendMode: isLiveBackendConfigured() ? 'live' : 'local',
   viewMode: 'live',
-  accessKey: null,
-  role: null,
-  authError: null,
   syncStatus: 'idle',
   syncVersion: null,
   lastSyncedAt: null,
@@ -528,62 +485,9 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
   fitViewNonce: 0,
   focusNodeRequest: null,
 
-  submitAccessKey: async (rawKey) => {
-    const key = rawKey.trim();
-    if (!key) {
-      throw new Error('Please enter your access key.');
-    }
-    const ver = await sheetsApi.version(key);
-    setStoredAccessKey(key);
-    set({
-      accessKey: key,
-      role: ver.role,
-      authError: null,
-      legacyPromptDismissed: false,
-    });
-    await get().syncFromSheets({ force: false });
-  },
-
-  forgetAccessKey: async () => {
-    clearStoredAccessKey();
-    await sfuRepository.clearLiveCache().catch(() => undefined);
-    set({
-      accessKey: null,
-      role: null,
-      authError: null,
-      viewMode: 'live',
-      syncStatus: 'idle',
-      syncVersion: null,
-      lastSyncedAt: null,
-      syncError: null,
-      liveFfResult: null,
-      liveSalesResult: null,
-      liveDmOwn: {},
-      liveDataset: null,
-      remoteHires: [],
-      liveHireConflicts: [],
-      previewFfResult: null,
-      previewSalesResult: null,
-      previewInfo: null,
-      legacyDataPrompt: null,
-      dataset: null,
-      hiresByUsername: {},
-      hireConflicts: [],
-      metrics: null,
-      resolvedPair: EMPTY_PAIR,
-      selectedNodeId: null,
-      expandedIds: [],
-      activeBranchNodeId: null,
-      conflictModalOpen: false,
-      hiresDrawerOpen: false,
-    });
-  },
-
   syncFromSheets: async (opts) => {
     const state = get();
     if (state.backendMode !== 'live') return;
-    const key = state.accessKey;
-    if (!key) return;
 
     // Throttle silent focus-triggered checks to once every 5s
     if (opts?.silent && !opts?.force) {
@@ -603,7 +507,7 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
     set({ syncStatus: 'syncing', syncError: null });
 
     try {
-      const ver = await sheetsApi.version(key);
+      const ver = await sheetsApi.version();
       let nextFf = get().liveFfResult;
       let nextSales = get().liveSalesResult;
       let nextDmOwn = get().liveDmOwn;
@@ -618,7 +522,6 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
 
       if (needsSnapshot) {
         const snapRes = await sheetsApi.snapshot(
-          key,
           opts?.force ? null : nextVersion,
         );
         if (!snapRes.notModified) {
@@ -642,7 +545,7 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
         }
       }
 
-      const hiresRes = await sheetsApi.hires(key);
+      const hiresRes = await sheetsApi.hires();
       const nextRemoteHires = hiresRes.hires;
 
       if (nextFf) {
@@ -676,10 +579,9 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
         currentState.viewMode,
       );
 
-      // Check for legacy IndexedDB data once for owners
+      // Check for legacy IndexedDB data once in live mode
       let legacyDataPrompt = currentState.legacyDataPrompt;
       if (
-        ver.role === 'owner' &&
         !currentState.legacyPromptDismissed &&
         !legacyDataPrompt
       ) {
@@ -700,13 +602,11 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
       const prevConflictCount = currentState.liveHireConflicts.length;
       const shouldOpenConflicts =
         currentState.viewMode === 'live' &&
-        ver.role === 'owner' &&
         computed.liveHireConflicts.length > 0 &&
         prevConflictCount === 0 &&
         !opts?.silent;
 
       set((prev) => ({
-        role: ver.role,
         syncStatus: 'synced',
         syncVersion: nextVersion,
         lastSyncedAt: nextSyncedAt ?? new Date().toISOString(),
@@ -738,10 +638,6 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
           : {}),
       }));
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'UNAUTHORIZED') {
-        await handleUnauthorized(err.message);
-        return;
-      }
       const isOffline =
         (err instanceof ApiError && err.isNetworkError) ||
         (typeof navigator !== 'undefined' && navigator.onLine === false);
@@ -789,10 +685,10 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
   },
 
   refreshRemoteHires: async () => {
-    const { accessKey, backendMode } = get();
-    if (backendMode !== 'live' || !accessKey) return;
+    const { backendMode } = get();
+    if (backendMode !== 'live') return;
     try {
-      const res = await sheetsApi.hires(accessKey);
+      const res = await sheetsApi.hires();
       const state = get();
       const nextLiveDataset = state.liveFfResult
         ? buildOrgDataset(state.liveFfResult, state.liveSalesResult, {
@@ -827,24 +723,19 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
             }
           : {}),
       });
-    } catch (err) {
-      if (err instanceof ApiError && err.code === 'UNAUTHORIZED') {
-        await handleUnauthorized(err.message);
-      }
+    } catch {
+      // ignore transient background hires refresh errors
     }
   },
 
   saveLiveHire: async (req) => {
-    const { accessKey, backendMode, role } = get();
-    if (backendMode !== 'live' || !accessKey) {
+    const { backendMode } = get();
+    if (backendMode !== 'live') {
       throw new Error('Live backend is not active.');
-    }
-    if (role !== 'owner') {
-      throw new Error('Read-only access key cannot save hires.');
     }
     set({ isSavingHire: true, error: null });
     try {
-      const res = await sheetsApi.saveHire(accessKey, req);
+      const res = await sheetsApi.saveHire(req);
       const state = get();
       const canPatch =
         Boolean(res.previousVersion) &&
@@ -874,9 +765,7 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
       }
       return res.hire;
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'UNAUTHORIZED') {
-        await handleUnauthorized(err.message);
-      } else if (err instanceof ApiError && err.isTimeout) {
+      if (err instanceof ApiError && err.isTimeout) {
         // Save may have completed server-side — sync both snapshot and hires
         await get().syncFromSheets({ force: false });
         const after = get();
@@ -906,16 +795,13 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
   },
 
   removeLiveHire: async (hireId) => {
-    const { accessKey, backendMode, role } = get();
-    if (backendMode !== 'live' || !accessKey) {
+    const { backendMode } = get();
+    if (backendMode !== 'live') {
       throw new Error('Live backend is not active.');
-    }
-    if (role !== 'owner') {
-      throw new Error('Read-only access key cannot remove hires.');
     }
     set({ isSavingHire: true, error: null });
     try {
-      const res = await sheetsApi.removeHire(accessKey, hireId);
+      const res = await sheetsApi.removeHire(hireId);
       const state = get();
       const canPatch =
         Boolean(res.previousVersion) &&
@@ -949,9 +835,7 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
         await get().syncFromSheets({ force: false });
       }
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'UNAUTHORIZED') {
-        await handleUnauthorized(err.message);
-      } else if (err instanceof ApiError && err.isTimeout) {
+      if (err instanceof ApiError && err.isTimeout) {
         await get().syncFromSheets({ force: false });
         if (
           get().syncStatus === 'synced' &&
@@ -967,25 +851,17 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
   },
 
   closeLiveHire: async (hireId) => {
-    const { accessKey, backendMode, role } = get();
-    if (backendMode !== 'live' || !accessKey) {
+    const { backendMode } = get();
+    if (backendMode !== 'live') {
       throw new Error('Live backend is not active.');
-    }
-    if (role !== 'owner') {
-      throw new Error('Read-only access key cannot close hires.');
     }
     set({ isSavingHire: true, error: null });
     try {
-      await sheetsApi.closeHire(accessKey, hireId);
+      await sheetsApi.closeHire(hireId);
       await get().refreshRemoteHires();
       if (get().liveHireConflicts.length === 0) {
         set({ conflictModalOpen: false });
       }
-    } catch (err) {
-      if (err instanceof ApiError && err.code === 'UNAUTHORIZED') {
-        await handleUnauthorized(err.message);
-      }
-      throw err;
     } finally {
       set({ isSavingHire: false });
     }
@@ -1036,16 +912,11 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
       applyThemeClass(prefs.theme);
 
       if (get().backendMode === 'live') {
-        const storedKey = getStoredAccessKey();
-        if (!storedKey) {
-          set({
-            isHydrating: false,
-            accessKey: null,
-            vacanciesOnly: prefs.vacanciesOnly,
-            gaugesCollapsed: prefs.gaugesCollapsed,
-            theme: prefs.theme,
-          });
-          return;
+        // Silently clean up any leftover legacy access key from previous versions
+        try {
+          window.localStorage.removeItem('sfu_access_key_v1');
+        } catch {
+          // ignore storage errors
         }
 
         // Show cached snapshot immediately before calling version
@@ -1078,7 +949,6 @@ export const useSfuStore = create<SfuStoreState>((set, get) => {
 
         set((state) => ({
           isHydrating: false,
-          accessKey: storedKey,
           syncVersion: cached?.version ?? null,
           lastSyncedAt: cached?.syncedAt ?? null,
           liveFfResult: cached?.ffResult ?? null,

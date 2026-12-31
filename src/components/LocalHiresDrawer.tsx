@@ -24,7 +24,6 @@ type DrawerTab = 'active' | 'archived';
 
 export function LocalHiresDrawer() {
   const backendMode = useSfuStore((s) => s.backendMode);
-  const role = useSfuStore((s) => s.role);
   const remoteHires = useSfuStore((s) => s.remoteHires);
   const liveHireConflicts = useSfuStore((s) => s.liveHireConflicts);
   const hiresDrawerOpen = useSfuStore((s) => s.hiresDrawerOpen);
@@ -34,7 +33,6 @@ export function LocalHiresDrawer() {
   const resolvedPair = useSfuStore((s) => s.resolvedPair);
 
   const isLive = backendMode === 'live';
-  const isViewer = isLive && role === 'viewer';
 
   const setHiresDrawerOpen = useSfuStore((s) => s.setHiresDrawerOpen);
   const setExportModalOpen = useSfuStore((s) => s.setExportModalOpen);
@@ -310,7 +308,7 @@ export function LocalHiresDrawer() {
                     </div>
                   </div>
 
-                  <div className={cn('grid gap-2 text-[11px]', isViewer ? 'grid-cols-2' : 'grid-cols-3')}>
+                  <div className="grid gap-2 text-[11px] grid-cols-3">
                     <div className="rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700 px-2.5 py-1.5">
                       <span className="block text-[9.5px] text-slate-400 font-medium">
                         Hiring Date
@@ -327,38 +325,36 @@ export function LocalHiresDrawer() {
                         {hire.yearsOfExperience} yrs
                       </span>
                     </div>
-                    {!isViewer && (
-                      <div className="rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700 px-2 py-1.5 flex items-center justify-between gap-1">
-                        <div className="min-w-0">
-                          <span className="block text-[9.5px] text-slate-400 font-medium">
-                            Salary
-                          </span>
-                          <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums truncate block">
-                            {isRevealed
-                              ? formatExactEgp(hire.salaryEgp)
-                              : '•••••• EGP'}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => toggleReveal(rowKey)}
-                          aria-label={isRevealed ? 'Hide salary' : 'Reveal salary'}
-                          className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-                        >
-                          {isRevealed ? (
-                            <EyeOff className="h-3.5 w-3.5" />
-                          ) : (
-                            <Eye className="h-3.5 w-3.5" />
-                          )}
-                        </button>
+                    <div className="rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700 px-2 py-1.5 flex items-center justify-between gap-1">
+                      <div className="min-w-0">
+                        <span className="block text-[9.5px] text-slate-400 font-medium">
+                          Salary
+                        </span>
+                        <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums truncate block">
+                          {isRevealed
+                            ? formatExactEgp(hire.salaryEgp)
+                            : '•••••• EGP'}
+                        </span>
                       </div>
-                    )}
+                      <button
+                        type="button"
+                        onClick={() => toggleReveal(rowKey)}
+                        aria-label={isRevealed ? 'Hide salary' : 'Reveal salary'}
+                        className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                      >
+                        {isRevealed ? (
+                          <EyeOff className="h-3.5 w-3.5" />
+                        ) : (
+                          <Eye className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    </div>
                   </div>
 
                   {/* Actions */}
-                  {((hasConflict && !isViewer) || canViewInTree) && (
+                  {(hasConflict || canViewInTree) && (
                     <div className="flex flex-wrap items-center justify-end gap-1.5 pt-0.5">
-                      {hasConflict && !isViewer && (
+                      {hasConflict && (
                         <button
                           type="button"
                           onClick={() => {
@@ -398,7 +394,7 @@ export function LocalHiresDrawer() {
           <ShieldAlert className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
           <p className="text-[11px] text-amber-900 dark:text-amber-200 leading-snug">
             {isLive
-              ? 'Live hires are stored in the private Hires tab in Google Sheets. Salaries are never cached in your browser or returned to viewer keys.'
+              ? 'Live hires are stored in the Hires tab in Google Sheets. Salaries are never cached in your browser.'
               : 'Browser storage (IndexedDB) is not access control. Multi-user use requires a backend with login and role-based permissions.'}
           </p>
         </div>

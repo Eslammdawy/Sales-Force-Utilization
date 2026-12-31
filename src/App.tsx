@@ -1,6 +1,5 @@
 import { useEffect } from 'react';
 import { AlertCircle, Loader2, X } from 'lucide-react';
-import { AccessKeyGate } from './components/AccessKeyGate.tsx';
 import { DataQualityDrawer } from './components/DataQualityDrawer.tsx';
 import { EmptyState } from './components/EmptyState.tsx';
 import { ExportImportModal } from './components/ExportImportModal.tsx';
@@ -61,7 +60,6 @@ export default function App() {
   const dataset = useSfuStore((s) => s.dataset);
   const error = useSfuStore((s) => s.error);
   const backendMode = useSfuStore((s) => s.backendMode);
-  const accessKey = useSfuStore((s) => s.accessKey);
   const hydrate = useSfuStore((s) => s.hydrate);
   const syncFromSheets = useSfuStore((s) => s.syncFromSheets);
   const clearError = useSfuStore((s) => s.clearError);
@@ -72,17 +70,13 @@ export default function App() {
 
   // Recheck version when window regains focus in live mode
   useEffect(() => {
-    if (backendMode !== 'live' || !accessKey) return;
+    if (backendMode !== 'live') return;
     const onFocus = () => {
       void syncFromSheets({ silent: true });
     };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
-  }, [backendMode, accessKey, syncFromSheets]);
-
-  if (!isHydrating && backendMode === 'live' && !accessKey) {
-    return <AccessKeyGate />;
-  }
+  }, [backendMode, syncFromSheets]);
 
   const isCanvasView = !isHydrating && Boolean(dataset);
 

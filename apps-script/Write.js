@@ -525,7 +525,7 @@ function handleSaveHire_(ss, params) {
   }
 
   return {
-    hire: serializeHireRow_(hireRaw, true),
+    hire: serializeHireRow_(hireRaw),
     previousVersion: previousVersion,
     version: newVersion,
     cacheRebuilt: false,
@@ -694,7 +694,7 @@ function handleRemoveHire_(ss, params) {
   }
 
   return {
-    hire: serializeHireRow_(updatedHireRaw, true),
+    hire: serializeHireRow_(updatedHireRaw),
     previousVersion: previousVersion,
     version: newVersion,
     cacheRebuilt: false,
@@ -738,7 +738,7 @@ function handleCloseHire_(ss, params) {
 
     var updatedHireRaw = Object.assign({}, found, { status: 'closed', updatedAt: now });
     return {
-      hire: serializeHireRow_(updatedHireRaw, true),
+      hire: serializeHireRow_(updatedHireRaw),
       version: getDataVersion_(),
     };
   } finally {

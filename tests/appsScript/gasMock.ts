@@ -8,7 +8,6 @@ const APPS_SCRIPT_DIR = path.resolve(process.cwd(), 'apps-script');
 const SCRIPT_FILES = [
   'Config.js',
   'Normalize.js',
-  'Auth.js',
   'Hires.js',
   'Snapshot.js',
   'Cache.js',

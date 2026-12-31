@@ -1,10 +1,8 @@
 /**
- * Timing and security verification script for a deployed SFU Apps Script Web App.
+ * Timing verification script for a deployed SFU Apps Script Web App.
  *
  * Usage:
  *   $env:SFU_API_URL = "https://script.google.com/macros/s/.../exec"
- *   $env:SFU_OWNER_KEY = "sfuo_..."
- *   $env:SFU_VIEWER_KEY = "sfuv_..."   # optional
  *   node scripts/measure.mjs
  *
  * Optional write round-trip (ONLY on a COPY of the sheet!):
@@ -13,20 +11,18 @@
 import zlib from 'node:zlib';
 
 const apiUrl = process.env.SFU_API_URL?.trim();
-const ownerKey = process.env.SFU_OWNER_KEY?.trim();
-const viewerKey = process.env.SFU_VIEWER_KEY?.trim();
 
-if (!apiUrl || !ownerKey) {
-  console.error('Set SFU_API_URL and SFU_OWNER_KEY environment variables first.');
+if (!apiUrl) {
+  console.error('Set SFU_API_URL environment variable first.');
   process.exit(1);
 }
 
-async function call(action, key, params = {}) {
+async function call(action, params = {}) {
   const t0 = performance.now();
   const res = await fetch(apiUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action, key, ...params }),
+    body: JSON.stringify({ action, ...params }),
     redirect: 'follow',
   });
   const json = await res.json();
@@ -43,26 +39,17 @@ function argVal(name) {
 async function main() {
   const rows = [];
 
-  // 1. Wrong key must get UNAUTHORIZED
-  const bad = await call('version', 'sfuo_' + '0'.repeat(64));
+  // 1. version
+  const ver = await call('version');
   rows.push({
-    check: 'wrong-key -> UNAUTHORIZED',
-    ms: bad.ms,
-    target: '—',
-    result: bad.json.ok === false && bad.json.error?.code === 'UNAUTHORIZED' ? 'PASS' : 'FAIL',
-  });
-
-  // 2. version
-  const ver = await call('version', ownerKey);
-  rows.push({
-    check: 'version (owner)',
+    check: 'version',
     ms: ver.ms,
     target: '< 2000 ms',
     result: ver.json.ok ? `PASS (v${ver.json.data.version})` : `FAIL (${ver.json.error?.code})`,
   });
 
-  // 3. snapshot (call twice to measure cold vs L1 cached)
-  const snap1 = await call('snapshot', ownerKey);
+  // 2. snapshot (call twice to measure cold vs L1 cached)
+  const snap1 = await call('snapshot');
   if (snap1.json.ok) {
     const d = snap1.json.data;
     const raw = zlib.gunzipSync(Buffer.from(d.payload, 'base64'));
@@ -77,7 +64,7 @@ async function main() {
     rows.push({ check: 'snapshot #1', ms: snap1.ms, target: '—', result: `FAIL (${snap1.json.error?.code})` });
   }
 
-  const snap2 = await call('snapshot', ownerKey);
+  const snap2 = await call('snapshot');
   if (snap2.json.ok) {
     const d = snap2.json.data;
     rows.push({
@@ -88,27 +75,16 @@ async function main() {
     });
   }
 
-  // 4. Viewer checks
-  if (viewerKey) {
-    const vh = await call('hires', viewerKey);
-    const hasSalary = JSON.stringify(vh.json).includes('salaryEGP');
-    rows.push({
-      check: 'viewer hires (no salary)',
-      ms: vh.ms,
-      target: 'no salaryEGP',
-      result: vh.json.ok && !hasSalary ? 'PASS' : 'FAIL',
-    });
+  // 3. hires
+  const hires = await call('hires');
+  rows.push({
+    check: 'hires',
+    ms: hires.ms,
+    target: '< 3000 ms',
+    result: hires.json.ok ? `PASS (${hires.json.data.hires.length} rows)` : `FAIL (${hires.json.error?.code})`,
+  });
 
-    const vw = await call('saveHire', viewerKey, { positionUsername: 'x', level: 'Rep' });
-    rows.push({
-      check: 'viewer saveHire -> FORBIDDEN',
-      ms: vw.ms,
-      target: 'FORBIDDEN',
-      result: vw.json.ok === false && vw.json.error?.code === 'FORBIDDEN' ? 'PASS' : 'FAIL',
-    });
-  }
-
-  // 5. Optional write round-trip (ONLY on a COPY!)
+  // 4. Optional write round-trip (ONLY on a COPY!)
   if (process.argv.includes('--test-write')) {
     const username = argVal('username');
     const level = argVal('level') || 'Rep';
@@ -118,7 +94,7 @@ async function main() {
       process.exit(1);
     }
     const today = new Date().toISOString().slice(0, 10);
-    const saved = await call('saveHire', ownerKey, {
+    const saved = await call('saveHire', {
       positionUsername: username,
       level,
       expectedCurrentName: current,
@@ -135,7 +111,7 @@ async function main() {
     });
 
     if (saved.json.ok) {
-      const undone = await call('removeHire', ownerKey, { hireId: saved.json.data.hire.hireId });
+      const undone = await call('removeHire', { hireId: saved.json.data.hire.hireId });
       rows.push({
         check: 'removeHire (copy)',
         ms: undone.ms,

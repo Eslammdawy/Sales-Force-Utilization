@@ -1,10 +1,13 @@
-import { getApiUrl } from './accessKey.ts';
+export function getApiUrl(): string | null {
+  const url = import.meta.env.VITE_SFU_API_URL;
+  return typeof url === 'string' && url.trim() ? url.trim() : null;
+}
 
-export type AccessRole = 'owner' | 'viewer';
+export function isLiveBackendConfigured(): boolean {
+  return Boolean(getApiUrl());
+}
 
 export type ApiErrorCode =
-  | 'UNAUTHORIZED'
-  | 'FORBIDDEN'
   | 'VALIDATION_ERROR'
   | 'CONFLICT'
   | 'NOT_FOUND'
@@ -38,7 +41,6 @@ export interface VersionResponse {
   version: string;
   allocationMonth: string | null;
   salesMonth: string | null;
-  role: AccessRole;
   serverTime: string;
 }
 
@@ -133,7 +135,6 @@ type ApiAction = keyof typeof TIMEOUTS_MS;
 
 async function callApi<T>(
   action: ApiAction,
-  key: string,
   params?: Record<string, unknown>,
   urlOverride?: string,
 ): Promise<T> {
@@ -155,7 +156,7 @@ async function callApi<T>(
         // text/plain avoids a CORS preflight on Apps Script web apps
         'Content-Type': 'text/plain;charset=utf-8',
       },
-      body: JSON.stringify({ action, key, ...params }),
+      body: JSON.stringify({ action, ...params }),
       redirect: 'follow',
       signal: controller.signal,
     });
@@ -209,31 +210,29 @@ async function callApi<T>(
 }
 
 export const sheetsApi = {
-  version: (key: string, urlOverride?: string) =>
-    callApi<VersionResponse>('version', key, undefined, urlOverride),
+  version: (urlOverride?: string) =>
+    callApi<VersionResponse>('version', undefined, urlOverride),
 
-  snapshot: (key: string, knownVersion?: string | null, urlOverride?: string) =>
+  snapshot: (knownVersion?: string | null, urlOverride?: string) =>
     callApi<SnapshotResponse>(
       'snapshot',
-      key,
       knownVersion ? { knownVersion } : undefined,
       urlOverride,
     ),
 
-  hires: (key: string, urlOverride?: string) =>
-    callApi<HiresResponse>('hires', key, undefined, urlOverride),
+  hires: (urlOverride?: string) =>
+    callApi<HiresResponse>('hires', undefined, urlOverride),
 
-  saveHire: (key: string, req: SaveHireRequest, urlOverride?: string) =>
+  saveHire: (req: SaveHireRequest, urlOverride?: string) =>
     callApi<SaveHireResponse>(
       'saveHire',
-      key,
       { ...req },
       urlOverride,
     ),
 
-  removeHire: (key: string, hireId: string, urlOverride?: string) =>
-    callApi<RemoveHireResponse>('removeHire', key, { hireId }, urlOverride),
+  removeHire: (hireId: string, urlOverride?: string) =>
+    callApi<RemoveHireResponse>('removeHire', { hireId }, urlOverride),
 
-  closeHire: (key: string, hireId: string, urlOverride?: string) =>
-    callApi<CloseHireResponse>('closeHire', key, { hireId }, urlOverride),
+  closeHire: (hireId: string, urlOverride?: string) =>
+    callApi<CloseHireResponse>('closeHire', { hireId }, urlOverride),
 };

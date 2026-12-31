@@ -35,8 +35,7 @@ describe('snapshotCodec round-trip', () => {
     ]);
 
     const env = createGasEnv([ff, sales]);
-    const ownerKey = (env.context.rotateKey_ as (r: string) => string)('owner');
-    const snapRes = env.post({ action: 'snapshot', key: ownerKey });
+    const snapRes = env.post({ action: 'snapshot' });
     expect(snapRes.ok).toBe(true);
 
     const decoded = await decodeSnapshotPayload(snapRes.data.payload);

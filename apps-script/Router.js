@@ -3,12 +3,6 @@
  * Requests are POSTed as text/plain JSON to avoid CORS preflight.
  */
 
-var OWNER_ONLY_ACTIONS = {
-  saveHire: true,
-  removeHire: true,
-  closeHire: true,
-};
-
 function jsonResponse_(body) {
   return ContentService
     .createTextOutput(JSON.stringify(body))
@@ -35,26 +29,11 @@ function doPost(e) {
       });
     }
 
-    var role = resolveRole(body && body.key);
-    if (!role) {
-      return jsonResponse_({
-        ok: false,
-        error: { code: 'UNAUTHORIZED', message: 'Invalid or missing access key.' },
-      });
-    }
-
     var action = body && body.action;
     if (typeof action !== 'string' || !action) {
       return jsonResponse_({
         ok: false,
         error: { code: 'VALIDATION_ERROR', message: 'Action is required.', field: 'action' },
-      });
-    }
-
-    if (OWNER_ONLY_ACTIONS[action] && role !== 'owner') {
-      return jsonResponse_({
-        ok: false,
-        error: { code: 'FORBIDDEN', message: 'Read-only access key cannot modify data.' },
       });
     }
 
@@ -66,7 +45,6 @@ function doPost(e) {
         version: meta.version,
         allocationMonth: meta.allocationMonth,
         salesMonth: meta.salesMonth,
-        role: role,
         serverTime: new Date().toISOString(),
       };
     } else if (action === 'snapshot') {
@@ -88,7 +66,7 @@ function doPost(e) {
       }
     } else if (action === 'hires') {
       var ssH = SpreadsheetApp.getActiveSpreadsheet();
-      data = { hires: readAllHires_(ssH, role === 'owner') };
+      data = { hires: readAllHires_(ssH) };
     } else if (action === 'saveHire') {
       data = handleSaveHire_(SpreadsheetApp.getActiveSpreadsheet(), body);
     } else if (action === 'removeHire') {

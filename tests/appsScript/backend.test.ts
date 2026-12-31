@@ -59,45 +59,22 @@ function makeSampleSheets() {
   return { ff, sales };
 }
 
-function setupAuth(env: ReturnType<typeof createGasEnv>) {
-  const rotateKey = env.context.rotateKey_ as (role: string) => string;
-  const ownerKey = rotateKey('owner');
-  const viewerKey = rotateKey('viewer');
-  return { ownerKey, viewerKey };
-}
-
 describe('Apps Script backend (in-memory GAS runtime)', () => {
-  it('denies everyone when hashes are missing and rejects invalid keys', () => {
+  it('serves keyless version without reading data tabs and returns full hire fields including salary and undo metadata', () => {
     const { ff, sales } = makeSampleSheets();
     const env = createGasEnv([ff, sales]);
 
-    const res1 = env.post({ action: 'version', key: 'sfuo_' + 'a'.repeat(64) });
-    expect(res1.ok).toBe(false);
-    expect(res1.error?.code).toBe('UNAUTHORIZED');
-    expect(res1.data).toBeUndefined();
-
-    const { ownerKey } = setupAuth(env);
-    const bad = env.post({ action: 'hires', key: 'wrong_' + 'b'.repeat(64) });
-    expect(bad.ok).toBe(false);
-    expect(bad.error?.code).toBe('UNAUTHORIZED');
-
-    const ok = env.post({ action: 'version', key: ownerKey });
+    const ok = env.post({ action: 'version' });
     expect(ok.ok).toBe(true);
-    expect(ok.data.role).toBe('owner');
+    expect(ok.data.role).toBeUndefined();
+    expect(typeof ok.data.version).toBe('string');
     // version must NEVER read FFAllocation or Sales
     expect(ff.readCount).toBe(0);
     expect(sales.readCount).toBe(0);
-  });
 
-  it('enforces viewer read-only role, strips salary & undo fields, and supports rotation/revocation', () => {
-    const { ff, sales } = makeSampleSheets();
-    const env = createGasEnv([ff, sales]);
-    const { ownerKey, viewerKey } = setupAuth(env);
-
-    // Owner hires a Rep
+    // Keyless saveHire works and returns salary
     const saveRes = env.post({
       action: 'saveHire',
-      key: ownerKey,
       positionUsername: 'rep_vac',
       level: 'Rep',
       expectedCurrentName: 'Cairo east B_Vacant_C2',
@@ -109,46 +86,25 @@ describe('Apps Script backend (in-memory GAS runtime)', () => {
     expect(saveRes.ok).toBe(true);
     expect(saveRes.data.hire.salaryEGP).toBe(22000);
 
-    // Viewer can read hires, but NO salary or undo columns leak
-    const viewerHires = env.post({ action: 'hires', key: viewerKey });
-    expect(viewerHires.ok).toBe(true);
-    expect(viewerHires.data.hires).toHaveLength(1);
-    const vh = viewerHires.data.hires[0];
-    expect(vh.salaryEGP).toBeUndefined();
-    expect(vh.previousName).toBeUndefined();
-    expect(vh.previousHiringDate).toBeUndefined();
-    expect(vh.writtenHiringDate).toBeUndefined();
-    expect(vh.yearsOfExperience).toBe(4);
-    expect(JSON.stringify(viewerHires)).not.toContain('22000');
-
-    // Viewer is FORBIDDEN from writes
-    for (const action of ['saveHire', 'removeHire', 'closeHire']) {
-      const r = env.post({ action, key: viewerKey, hireId: saveRes.data.hire.hireId });
-      expect(r.ok).toBe(false);
-      expect(r.error?.code).toBe('FORBIDDEN');
-    }
-
-    // Rotating viewer key immediately invalidates old viewer key
-    const rotateKey = env.context.rotateKey_ as (role: string) => string;
-    const newViewerKey = rotateKey('viewer');
-    expect(env.post({ action: 'version', key: viewerKey }).error?.code).toBe('UNAUTHORIZED');
-    expect(env.post({ action: 'version', key: newViewerKey }).data.role).toBe('viewer');
-
-    // Revoking viewer access immediately denies new viewer key too
-    (env.context.revokeViewer_ as () => void)();
-    expect(env.post({ action: 'version', key: newViewerKey }).error?.code).toBe('UNAUTHORIZED');
-    expect(env.post({ action: 'version', key: ownerKey }).data.role).toBe('owner');
+    // Keyless hires returns full owner data including salary and undo metadata
+    const hiresRes = env.post({ action: 'hires' });
+    expect(hiresRes.ok).toBe(true);
+    expect(hiresRes.data.hires).toHaveLength(1);
+    const h = hiresRes.data.hires[0];
+    expect(h.salaryEGP).toBe(22000);
+    expect(h.previousName).toBe('Cairo east B_Vacant_C2');
+    expect(h.previousHiringDate).toBe('');
+    expect(h.writtenHiringDate).toBeDefined();
+    expect(h.yearsOfExperience).toBe(4);
   });
 
   it('hires a Rep and undoes EXACTLY (only target cells changed, empty cells restored truly empty)', () => {
     const { ff, sales } = makeSampleSheets();
     const env = createGasEnv([ff, sales]);
-    const { ownerKey } = setupAuth(env);
 
     const before = ff.snapshotExact();
     const saved = env.post({
       action: 'saveHire',
-      key: ownerKey,
       positionUsername: 'REP_VAC', // case-insensitive
       level: 'Rep',
       expectedCurrentName: '  cairo east b_vacant_c2 ',
@@ -180,7 +136,6 @@ describe('Apps Script backend (in-memory GAS runtime)', () => {
     // Second active hire on same position -> CONFLICT
     const dup = env.post({
       action: 'saveHire',
-      key: ownerKey,
       positionUsername: 'rep_vac',
       level: 'Rep',
       expectedCurrentName: 'Cairo east B_New Hire_C2',
@@ -195,7 +150,6 @@ describe('Apps Script backend (in-memory GAS runtime)', () => {
     // Undo restores EVERY cell byte-for-byte including empty HiringDate
     const undone = env.post({
       action: 'removeHire',
-      key: ownerKey,
       hireId: saved.data.hire.hireId,
     });
     expect(undone.ok).toBe(true);
@@ -205,7 +159,6 @@ describe('Apps Script backend (in-memory GAS runtime)', () => {
     // Hiring again after removal appends a new row and succeeds
     const rehire = env.post({
       action: 'saveHire',
-      key: ownerKey,
       positionUsername: 'rep_vac',
       level: 'Rep',
       expectedCurrentName: 'Cairo east B_Vacant_C2',
@@ -215,18 +168,16 @@ describe('Apps Script backend (in-memory GAS runtime)', () => {
       yearsOfExperience: 5,
     });
     expect(rehire.ok).toBe(true);
-    expect(env.post({ action: 'hires', key: ownerKey }).data.hires).toHaveLength(2);
+    expect(env.post({ action: 'hires' }).data.hires).toHaveLength(2);
   });
 
   it('hires a DM (subordinate rows + own dropped row) and undoes EXACTLY including different previousOwnName', () => {
     const { ff, sales } = makeSampleSheets();
     const env = createGasEnv([ff, sales]);
-    const { ownerKey } = setupAuth(env);
 
     const before = ff.snapshotExact();
     const saved = env.post({
       action: 'saveHire',
-      key: ownerKey,
       positionUsername: 'dm_north',
       level: 'DM',
       expectedCurrentName: 'North_Vacant_DM',
@@ -257,7 +208,6 @@ describe('Apps Script backend (in-memory GAS runtime)', () => {
 
     const undone = env.post({
       action: 'removeHire',
-      key: ownerKey,
       hireId: saved.data.hire.hireId,
     });
     expect(undone.ok).toBe(true);
@@ -267,12 +217,10 @@ describe('Apps Script backend (in-memory GAS runtime)', () => {
   it('enforces server-side level detection, input validation, and mixed-row CONFLICT', () => {
     const { ff, sales } = makeSampleSheets();
     const env = createGasEnv([ff, sales]);
-    const { ownerKey } = setupAuth(env);
 
     // Wrong level sent by client (rep_vac is Rep, not DM)
     const wrongLvl = env.post({
       action: 'saveHire',
-      key: ownerKey,
       positionUsername: 'rep_vac',
       level: 'DM',
       expectedCurrentName: 'Cairo east B_Vacant_C2',
@@ -298,7 +246,6 @@ describe('Apps Script backend (in-memory GAS runtime)', () => {
     ] as Array<[Record<string, unknown>, string]>) {
       const r = env.post({
         action: 'saveHire',
-        key: ownerKey,
         positionUsername: 'rep_vac',
         level: 'Rep',
         expectedCurrentName: 'Cairo east B_Vacant_C2',
@@ -316,7 +263,6 @@ describe('Apps Script backend (in-memory GAS runtime)', () => {
     // AM/LM/BUM rejected
     const amRes = env.post({
       action: 'saveHire',
-      key: ownerKey,
       positionUsername: 'am_one',
       level: 'DM',
       expectedCurrentName: 'AM One',
@@ -331,7 +277,6 @@ describe('Apps Script backend (in-memory GAS runtime)', () => {
     ff.data[3]![8] = 'Different Vacant Name';
     const mixed = env.post({
       action: 'saveHire',
-      key: ownerKey,
       positionUsername: 'rep_vac',
       level: 'Rep',
       expectedCurrentName: 'Cairo east B_Vacant_C2',
@@ -348,22 +293,21 @@ describe('Apps Script backend (in-memory GAS runtime)', () => {
   it('rejects removeHire on manual edit, supports closeHire, and handles L1/L2 cache + version race', () => {
     const { ff, sales } = makeSampleSheets();
     const env = createGasEnv([ff, sales]);
-    const { ownerKey } = setupAuth(env);
 
     // 1. Build -> L1 cache -> L2 drive (after L1 chunk loss) -> notModified
-    const s1 = env.post({ action: 'snapshot', key: ownerKey });
+    const s1 = env.post({ action: 'snapshot' });
     expect(s1.ok).toBe(true);
     expect(s1.data.source).toBe('build');
 
-    const s2 = env.post({ action: 'snapshot', key: ownerKey });
+    const s2 = env.post({ action: 'snapshot' });
     expect(s2.data.source).toBe('cache');
 
-    const notMod = env.post({ action: 'snapshot', key: ownerKey, knownVersion: s1.data.version });
+    const notMod = env.post({ action: 'snapshot', knownVersion: s1.data.version });
     expect(notMod.data.notModified).toBe(true);
 
     // Evict one chunk from L1 -> must fall back to L2 drive and refill L1
     env.cache.delete(`sfu_snap_v2_${s1.data.version}_0`);
-    const s3 = env.post({ action: 'snapshot', key: ownerKey });
+    const s3 = env.post({ action: 'snapshot' });
     expect(s3.data.source).toBe('drive');
     expect(env.cache.has(`sfu_snap_v2_${s1.data.version}_0`)).toBe(true);
 
@@ -373,7 +317,7 @@ describe('Apps Script backend (in-memory GAS runtime)', () => {
     env.onBeforeBuildSnapshot = () => {
       env.props.set('DATA_VERSION', String(Number(staleVersion) + 10));
     };
-    const raced = env.post({ action: 'snapshot', key: ownerKey });
+    const raced = env.post({ action: 'snapshot' });
     expect(raced.ok).toBe(true);
     expect(raced.data.source).toBe('build');
     expect(env.cache.has(`sfu_snap_v2_${staleVersion}_meta`)).toBe(false);
@@ -383,7 +327,6 @@ describe('Apps Script backend (in-memory GAS runtime)', () => {
     env.failDriveWrites = true;
     const saved = env.post({
       action: 'saveHire',
-      key: ownerKey,
       positionUsername: 'rep_vac',
       level: 'Rep',
       expectedCurrentName: 'Cairo east B_Vacant_C2',
@@ -398,12 +341,12 @@ describe('Apps Script backend (in-memory GAS runtime)', () => {
 
     // 4. Manual edit breaks removeHire -> CONFLICT
     ff.data[2]![8] = 'Manually Edited Name';
-    const undoFail = env.post({ action: 'removeHire', key: ownerKey, hireId: saved.data.hire.hireId });
+    const undoFail = env.post({ action: 'removeHire', hireId: saved.data.hire.hireId });
     expect(undoFail.ok).toBe(false);
     expect(undoFail.error?.code).toBe('CONFLICT');
 
     // 5. closeHire succeeds without touching FFAllocation
-    const closed = env.post({ action: 'closeHire', key: ownerKey, hireId: saved.data.hire.hireId });
+    const closed = env.post({ action: 'closeHire', hireId: saved.data.hire.hireId });
     expect(closed.ok).toBe(true);
     expect(closed.data.hire.status).toBe('closed');
     expect(ff.data[2]![8]).toBe('Manually Edited Name');
@@ -412,17 +355,15 @@ describe('Apps Script backend (in-memory GAS runtime)', () => {
   it('skips full snapshot rebuild on saveHire and removeHire and returns patch metadata', () => {
     const { ff, sales } = makeSampleSheets();
     const env = createGasEnv([ff, sales]);
-    const { ownerKey } = setupAuth(env);
 
     // Seed initial snapshot
-    const initialSnap = env.post({ action: 'snapshot', key: ownerKey });
+    const initialSnap = env.post({ action: 'snapshot' });
     expect(initialSnap.ok).toBe(true);
     const salesReadsBeforeSave = sales.readCount;
 
     // saveHire must NOT read Sales sheet and must return previousVersion + writtenHiringDateText
     const saved = env.post({
       action: 'saveHire',
-      key: ownerKey,
       positionUsername: 'dm_north',
       level: 'DM',
       expectedCurrentName: 'North_Vacant_DM',
@@ -441,7 +382,6 @@ describe('Apps Script backend (in-memory GAS runtime)', () => {
     // removeHire must NOT read Sales sheet and must return previousVersion + restored text fields
     const removed = env.post({
       action: 'removeHire',
-      key: ownerKey,
       hireId: saved.data.hire.hireId,
     });
     expect(removed.ok).toBe(true);
@@ -455,7 +395,7 @@ describe('Apps Script backend (in-memory GAS runtime)', () => {
     expect(removed.data.restoredOwnHiringDateText).toBe('20230501');
 
     // Subsequent snapshot call rebuilds lazily with the latest bumped version
-    const rebuiltSnap = env.post({ action: 'snapshot', key: ownerKey });
+    const rebuiltSnap = env.post({ action: 'snapshot' });
     expect(rebuiltSnap.ok).toBe(true);
     expect(rebuiltSnap.data.source).toBe('build');
     expect(rebuiltSnap.data.version).toBe(removed.data.version);
@@ -494,7 +434,6 @@ describe('Apps Script backend (in-memory GAS runtime)', () => {
     ]);
 
     const env = createGasEnv([ff, sales, hires]);
-    const { ownerKey } = setupAuth(env);
 
     // Seed an old v1 Drive cache entry to verify cacheSchema invalidation forces rebuild
     env.props.set('DATA_VERSION', '42');
@@ -504,13 +443,12 @@ describe('Apps Script backend (in-memory GAS runtime)', () => {
     const oldFile = driveApp.createFile('sfu-snapshot-cache.txt', '{"version":"42"}\nstale', 'text/plain');
     env.props.set('SNAPSHOT_FILE_ID', oldFile.getId());
 
-    const snap = env.post({ action: 'snapshot', key: ownerKey });
+    const snap = env.post({ action: 'snapshot' });
     expect(snap.ok).toBe(true);
     expect(snap.data.source).toBe('build');
 
     const saved = env.post({
       action: 'saveHire',
-      key: ownerKey,
       positionUsername: 'rep_vac',
       level: 'Rep',
       expectedCurrentName: 'Cairo_Vacant_A',
@@ -524,7 +462,7 @@ describe('Apps Script backend (in-memory GAS runtime)', () => {
     expect(hires.data[0]![16]).toBe('structureMonth');
     expect(hires.data[1]![16]).toBe('202611');
 
-    const listed = env.post({ action: 'hires', key: ownerKey });
+    const listed = env.post({ action: 'hires' });
     expect(listed.ok).toBe(true);
     expect(listed.data.hires[0].structureMonth).toBe('202611');
   });

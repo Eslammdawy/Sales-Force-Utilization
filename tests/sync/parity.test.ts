@@ -72,8 +72,7 @@ describe('Excel vs Google Sheets sync parity', () => {
       new FakeSheet('FFAllocation', ffRows),
       new FakeSheet('Sales', salesRows),
     ]);
-    const ownerKey = (env.context.rotateKey_ as (r: string) => string)('owner');
-    const snapRes = env.post({ action: 'snapshot', key: ownerKey });
+    const snapRes = env.post({ action: 'snapshot' });
     expect(snapRes.ok).toBe(true);
     const decoded = await decodeSnapshotPayload(snapRes.data.payload);
 

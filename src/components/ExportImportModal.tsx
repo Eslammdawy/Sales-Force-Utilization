@@ -23,7 +23,6 @@ import { cn } from '../utils/formatters.ts';
 
 export function ExportImportModal() {
   const backendMode = useSfuStore((s) => s.backendMode);
-  const role = useSfuStore((s) => s.role);
   const remoteHires = useSfuStore((s) => s.remoteHires);
   const exportModalOpen = useSfuStore((s) => s.exportModalOpen);
   const hiresByUsername = useSfuStore((s) => s.hiresByUsername);
@@ -35,7 +34,6 @@ export function ExportImportModal() {
   const importHires = useSfuStore((s) => s.importHires);
 
   const isLive = backendMode === 'live';
-  const isViewer = isLive && role === 'viewer';
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -106,12 +104,11 @@ export function ExportImportModal() {
   if (!exportModalOpen) return null;
 
   const handleExportHires = () => {
-    const effectiveIncludeSalaries = isViewer ? false : includeSalaries;
     const wb = buildHiresExportWorkbook(allHires, {
-      includeSalaries: effectiveIncludeSalaries,
+      includeSalaries,
       includeArchived,
     });
-    const suffix = effectiveIncludeSalaries ? 'with_salaries' : 'no_salaries';
+    const suffix = includeSalaries ? 'with_salaries' : 'no_salaries';
     const stamp = new Date().toISOString().slice(0, 10);
     downloadWorkbook(wb, `SFU_Hires_${suffix}_${stamp}.xlsx`);
   };
@@ -256,17 +253,15 @@ export function ExportImportModal() {
               </div>
 
               <div className="flex flex-wrap gap-4 pt-1">
-                {!isViewer && (
-                  <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={includeSalaries}
-                      onChange={(e) => setIncludeSalaries(e.target.checked)}
-                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                    />
-                    <span>Include salaries (recommended for lossless round-trip)</span>
-                  </label>
-                )}
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={includeSalaries}
+                    onChange={(e) => setIncludeSalaries(e.target.checked)}
+                    className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <span>Include salaries (recommended for lossless round-trip)</span>
+                </label>
 
                 <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
                   <input
@@ -279,7 +274,7 @@ export function ExportImportModal() {
                 </label>
               </div>
 
-              {!isViewer && includeSalaries ? (
+              {includeSalaries ? (
                 <div className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 px-3 py-2 flex items-start gap-2 text-[11px] text-amber-950 dark:text-amber-200">
                   <AlertTriangle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                   <span>
