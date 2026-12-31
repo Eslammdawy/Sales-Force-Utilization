@@ -97,6 +97,7 @@ export function PositionDetailModal() {
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeModal = useCallback(() => selectNode(null), [selectNode]);
+  const closeHistoryModal = useCallback(() => setHistoryTarget(null), []);
   useDialogA11y(Boolean(selectedNodeId), dialogRef, closeModal, {
     paused: Boolean(historyTarget),
   });
@@ -212,7 +213,6 @@ export function PositionDetailModal() {
     historyStartIdx + PAGE_SIZE,
   );
 
-  const closeHistoryModal = useCallback(() => setHistoryTarget(null), []);
   const historyTargetBrands = historyTarget
     ? (lineBrandsMap[normalizeKey(historyTarget.line)] ?? [])
     : [];
