@@ -26,13 +26,6 @@
   --xy-controls-button-color-hover-default: #0f172a;
   --xy-controls-button-border-color-default: #e2e8f0;
   --xy-controls-box-shadow-default: 0 1px 3px 0 rgb(15 23 42 / 0.12);
-  --xy-minimap-background-color-default: #ffffff;
-  --xy-minimap-mask-background-color-default: rgba(15, 23, 42, 0.08);
-  --xy-minimap-mask-stroke-color-default: transparent;
-  --xy-minimap-mask-stroke-width-default: 1;
-  --xy-minimap-node-background-color-default: #cbd5e1;
-  --xy-minimap-node-stroke-color-default: transparent;
-  --xy-minimap-node-stroke-width-default: 2;
 }
 
 .dark .org-canvas-hud {
@@ -42,9 +35,6 @@
   --xy-controls-button-color-hover-default: #f8fafc;
   --xy-controls-button-border-color-default: #1e293b;
   --xy-controls-box-shadow-default: 0 1px 3px 0 rgb(0 0 0 / 0.4);
-  --xy-minimap-background-color-default: #0f172a;
-  --xy-minimap-mask-background-color-default: rgba(2, 6, 23, 0.55);
-  --xy-minimap-node-background-color-default: #475569;
 }
 
 .org-canvas-hud .react-flow__controls {

@@ -11,7 +11,6 @@ import {
   BackgroundVariant,
   ControlButton,
   Controls,
-  MiniMap,
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
@@ -1133,27 +1132,6 @@ function OrgTreeInner() {
               </ControlButton>
             </Controls>
           </div>
-
-          <div className="flex items-end justify-end">
-            <MiniMap
-              pannable
-              zoomable
-              bgColor={theme === 'dark' ? '#0f172a' : '#ffffff'}
-              nodeColor={(node) => {
-                const data = node.data as OrgNodeCardDataLite | undefined;
-                if (!data) return theme === 'dark' ? '#475569' : '#cbd5e1';
-                if (data.isHighlighted) return '#d946ef';
-                if (data.isVacant) return '#f59e0b';
-                return '#64748b';
-              }}
-              maskColor={
-                theme === 'dark'
-                  ? 'rgba(2, 6, 23, 0.55)'
-                  : 'rgba(15, 23, 42, 0.08)'
-              }
-              className="!static !m-0 pointer-events-auto !rounded-xl !border !border-slate-200 dark:!border-slate-700 !shadow-sm"
-            />
-          </div>
         </div>
 
         {layoutResult.totalVisibleCount === 0 && (
@@ -1179,11 +1157,6 @@ function OrgTreeInner() {
       </div>
     </div>
   );
-}
-
-interface OrgNodeCardDataLite {
-  isVacant?: boolean;
-  isHighlighted?: boolean;
 }
 
 export function OrgTreeCanvas() {

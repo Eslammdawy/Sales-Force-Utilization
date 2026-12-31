@@ -333,7 +333,7 @@ test('org tree fullscreen mode keeps toolbar, breadcrumb, search, line filter an
   await expect(controls.locator('.react-flow__controls-zoomin')).toBeVisible();
   await expect(controls.locator('.react-flow__controls-zoomout')).toBeVisible();
   await expect(controls.locator('.react-flow__controls-fitview')).toBeVisible();
-  await expect(minimap).toBeVisible();
+  await expect(minimap).toHaveCount(0);
 
   // First Escape closes the modal while staying in fullscreen
   await page.getByText('Vacant Rep 1').click();
@@ -511,7 +511,7 @@ test('fixed-height canvas avoids double scrolling, shows breadcrumb and pinned H
   expect(canvasBoxExpanded!.height).toBeCloseTo(canvasBox!.height, 0);
 
   await expect(controls).toBeVisible();
-  await expect(minimap).toBeVisible();
+  await expect(minimap).toHaveCount(0);
 
   // Also check 1920x1080 viewport has zero double scroll
   await page.setViewportSize({ width: 1920, height: 1080 });
