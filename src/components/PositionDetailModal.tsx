@@ -10,7 +10,6 @@ import {
   Pencil,
   Search,
   ShieldAlert,
-  Trash2,
   UserCheck,
   UserPlus,
   UserX,
@@ -46,15 +45,12 @@ export function PositionDetailModal() {
   const backendMode = useSfuStore((s) => s.backendMode);
   const viewMode = useSfuStore((s) => s.viewMode);
   const role = useSfuStore((s) => s.role);
-  const remoteHires = useSfuStore((s) => s.remoteHires);
   const liveHireConflicts = useSfuStore((s) => s.liveHireConflicts);
 
   const selectNode = useSfuStore((s) => s.selectNode);
   const jumpToNode = useSfuStore((s) => s.jumpToNode);
   const saveHire = useSfuStore((s) => s.saveHire);
-  const removeHire = useSfuStore((s) => s.removeHire);
   const saveLiveHire = useSfuStore((s) => s.saveLiveHire);
-  const removeLiveHire = useSfuStore((s) => s.removeLiveHire);
   const switchToLatestStructureMonth = useSfuStore(
     (s) => s.switchToLatestStructureMonth,
   );
@@ -66,9 +62,6 @@ export function PositionDetailModal() {
 
   const [activeTab, setActiveTab] = useState<ModalTab>('overview');
   const [isEditingHire, setIsEditingHire] = useState(false);
-  const [confirmingRemove, setConfirmingRemove] = useState(false);
-  const [isRemoving, setIsRemoving] = useState(false);
-  const [removeError, setRemoveError] = useState<string | null>(null);
   const [salaryRevealed, setSalaryRevealed] = useState(false);
 
   const [brickSearch, setBrickSearch] = useState('');
@@ -81,9 +74,6 @@ export function PositionDetailModal() {
   useEffect(() => {
     setActiveTab('overview');
     setIsEditingHire(false);
-    setConfirmingRemove(false);
-    setIsRemoving(false);
-    setRemoveError(null);
     setSalaryRevealed(false);
     setBrickSearch('');
     setBrickVacantOnly(false);
@@ -147,9 +137,6 @@ export function PositionDetailModal() {
   const unresolvedLiveConflict = isLive && !isPreview
     ? liveHireConflicts.find((c) => c.hire.positionUsername === node.id)
     : undefined;
-  const activeRemoteHire = isLive
-    ? remoteHires.find((h) => h.positionUsername === node.id && h.status === 'active')
-    : undefined;
   const latestMonth = structureMonths[0]?.month ?? null;
 
   const managerChain = getAncestorIds(dataset, selectedNodeId)
@@ -173,25 +160,6 @@ export function PositionDetailModal() {
     brickStartIdx,
     brickStartIdx + PAGE_SIZE,
   );
-
-  const handleConfirmRemove = async () => {
-    setIsRemoving(true);
-    setRemoveError(null);
-    try {
-      if (isLive) {
-        if (!activeRemoteHire) return;
-        await removeLiveHire(activeRemoteHire.hireId);
-      } else {
-        await removeHire(node.id);
-      }
-      setConfirmingRemove(false);
-      setSalaryRevealed(false);
-    } catch (err) {
-      setRemoveError(err instanceof Error ? err.message : 'Failed to remove hire.');
-    } finally {
-      setIsRemoving(false);
-    }
-  };
 
   return (
     <div
@@ -591,28 +559,15 @@ export function PositionDetailModal() {
                             </p>
                           </div>
 
-                          {!isViewer && (
+                          {!isViewer && !isLive && (
                             <div className="flex items-center gap-1.5">
-                              {!isLive && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setConfirmingRemove(false);
-                                    setIsEditingHire(true);
-                                  }}
-                                  className="inline-flex items-center gap-1 h-7 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
-                                >
-                                  <Pencil className="h-3 w-3" />
-                                  Edit Hire
-                                </button>
-                              )}
                               <button
                                 type="button"
-                                onClick={() => setConfirmingRemove(true)}
-                                className="inline-flex items-center gap-1 h-7 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50 px-2.5 text-xs font-medium text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50 cursor-pointer"
+                                onClick={() => setIsEditingHire(true)}
+                                className="inline-flex items-center gap-1 h-7 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
                               >
-                                <Trash2 className="h-3 w-3" />
-                                {isLive ? 'Undo Hire' : 'Remove Hire'}
+                                <Pencil className="h-3 w-3" />
+                                Edit Hire
                               </button>
                             </div>
                           )}
@@ -674,43 +629,6 @@ export function PositionDetailModal() {
                             </div>
                           )}
                         </div>
-
-                        {removeError && (
-                          <div
-                            role="alert"
-                            className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/60 px-3 py-2 text-xs text-red-700 dark:text-red-300"
-                          >
-                            {removeError}
-                          </div>
-                        )}
-
-                        {confirmingRemove && (
-                          <div className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                            <p className="text-xs text-red-900 dark:text-red-200 font-medium">
-                              {isLocalOverride
-                                ? `Remove local override and revert to file employee "${nodeMetric.originalName}"?`
-                                : 'Remove local hire and return this position to Vacant?'}
-                            </p>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                disabled={isRemoving}
-                                onClick={() => setConfirmingRemove(false)}
-                                className="h-7 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
-                              >
-                                Cancel
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isRemoving}
-                                onClick={() => void handleConfirmRemove()}
-                                className="h-7 rounded-md bg-red-600 px-2.5 text-xs font-semibold text-white hover:bg-red-700 cursor-pointer disabled:opacity-50"
-                              >
-                                {isRemoving ? 'Removing...' : 'Confirm Remove'}
-                              </button>
-                            </div>
-                          </div>
-                        )}
                       </>
                     )}
                   </div>

@@ -7,7 +7,6 @@ import {
   EyeOff,
   Search,
   ShieldAlert,
-  Trash2,
   Users,
   X,
 } from 'lucide-react';
@@ -28,7 +27,6 @@ export function LocalHiresDrawer() {
   const role = useSfuStore((s) => s.role);
   const remoteHires = useSfuStore((s) => s.remoteHires);
   const liveHireConflicts = useSfuStore((s) => s.liveHireConflicts);
-  const removeLiveHire = useSfuStore((s) => s.removeLiveHire);
   const hiresDrawerOpen = useSfuStore((s) => s.hiresDrawerOpen);
   const hiresByUsername = useSfuStore((s) => s.hiresByUsername);
   const hireConflicts = useSfuStore((s) => s.hireConflicts);
@@ -43,7 +41,6 @@ export function LocalHiresDrawer() {
   const setConflictModalOpen = useSfuStore((s) => s.setConflictModalOpen);
   const jumpToNode = useSfuStore((s) => s.jumpToNode);
   const selectNode = useSfuStore((s) => s.selectNode);
-  const removeHire = useSfuStore((s) => s.removeHire);
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeDrawer = useCallback(() => setHiresDrawerOpen(false), [setHiresDrawerOpen]);
@@ -53,15 +50,11 @@ export function LocalHiresDrawer() {
   const [search, setSearch] = useState('');
   const [levelFilter, setLevelFilter] = useState<OrgLevel | 'ALL'>('ALL');
   const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
 
-  // Reset sensitive salary visibility & delete confirmation whenever drawer closes
+  // Reset sensitive salary visibility whenever drawer closes
   useEffect(() => {
     if (!hiresDrawerOpen) {
       setRevealedIds(new Set());
-      setConfirmDeleteId(null);
-      setActionError(null);
     }
   }, [hiresDrawerOpen]);
 
@@ -252,14 +245,6 @@ export function LocalHiresDrawer() {
 
         {/* List */}
         <div className="flex-1 overflow-y-auto p-5 space-y-3 bg-slate-50/40 dark:bg-slate-950/40">
-          {actionError && (
-            <div
-              role="alert"
-              className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50 px-3 py-2 text-xs text-red-700 dark:text-red-300"
-            >
-              {actionError}
-            </div>
-          )}
           {visibleHires.length === 0 ? (
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-center text-xs text-slate-500 dark:text-slate-400">
               {tab === 'active'
@@ -275,7 +260,6 @@ export function LocalHiresDrawer() {
               const id = hire.positionUsername;
               const rowKey = hire.hireId;
               const isRevealed = revealedIds.has(rowKey);
-              const isConfirming = confirmDeleteId === rowKey;
               const positionNode = dataset?.positionsById[id];
               const isLocalOverride = Boolean(
                 !isLive && !hire.archived && positionNode && !positionNode.isFileVacant,
@@ -372,7 +356,7 @@ export function LocalHiresDrawer() {
                   </div>
 
                   {/* Actions */}
-                  {!isConfirming ? (
+                  {((hasConflict && !isViewer) || canViewInTree) && (
                     <div className="flex flex-wrap items-center justify-end gap-1.5 pt-0.5">
                       {hasConflict && !isViewer && (
                         <button
@@ -401,52 +385,6 @@ export function LocalHiresDrawer() {
                           View in tree
                         </button>
                       )}
-                      {!isViewer && (!isLive || !hire.archived) && (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(rowKey)}
-                          className="inline-flex items-center gap-1 h-7 rounded-md border border-red-200 dark:border-red-800 bg-white dark:bg-slate-900 px-2.5 text-[11px] font-medium text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/50 cursor-pointer"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                          {isLive ? 'Undo' : 'Remove'}
-                        </button>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50 px-3 py-2 flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-medium text-red-900 dark:text-red-200">
-                        {isLive
-                          ? 'Undo this hire and restore the previous name in Google Sheets?'
-                          : 'Remove this hire record permanently?'}
-                      </span>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(null)}
-                          className="h-6 rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setConfirmDeleteId(null);
-                            setActionError(null);
-                            if (isLive) {
-                              void removeLiveHire(hire.hireId).catch((err) => {
-                                setActionError(
-                                  err instanceof Error ? err.message : 'Undo failed.',
-                                );
-                              });
-                            } else {
-                              void removeHire(id);
-                            }
-                          }}
-                          className="h-6 rounded bg-red-600 px-2 text-[11px] font-semibold text-white hover:bg-red-700 cursor-pointer"
-                        >
-                          {isLive ? 'Confirm Undo' : 'Confirm Remove'}
-                        </button>
-                      </div>
                     </div>
                   )}
                 </div>

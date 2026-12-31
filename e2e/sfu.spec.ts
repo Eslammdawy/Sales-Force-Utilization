@@ -262,18 +262,40 @@ test('end-to-end SFU workflow: upload, hire, DQ, export/import, dark mode', asyn
   await download.saveAs(exportedPath);
   await exportDialog.getByRole('button', { name: 'Close export modal' }).click();
 
-  // 7. Remove Ahmed Hassan in Local Hires drawer
+  // 7. Verify Undo/Remove buttons are absent, edit Ahmed Hassan, and verify drawer
+  await page.getByText('Ahmed Hassan').click();
+  const ahmedDialog = page.getByRole('dialog', {
+    name: /Ahmed Hassan details/i,
+  });
+  await expect(ahmedDialog).toBeVisible();
+  await expect(
+    ahmedDialog.getByRole('button', { name: 'Remove Hire' }),
+  ).toHaveCount(0);
+  await expect(
+    ahmedDialog.getByRole('button', { name: 'Undo Hire' }),
+  ).toHaveCount(0);
+
+  await ahmedDialog.getByRole('button', { name: 'Edit Hire' }).click();
+  await ahmedDialog.getByLabel(/Employee Name/i).fill('Ahmed Edited');
+  await ahmedDialog.getByRole('button', { name: 'Save Changes' }).click();
+  const editedDialog = page.getByRole('dialog', {
+    name: /Ahmed Edited details/i,
+  });
+  await expect(editedDialog).toBeVisible();
+  await editedDialog.getByRole('button', { name: 'Close modal' }).click();
+
   await page.getByRole('button', { name: /^Hires/i }).click();
   const hiresDrawer = page.getByRole('dialog', { name: 'Local Hires Registry' });
-  await expect(hiresDrawer.getByText('Ahmed Hassan')).toBeVisible();
-  await hiresDrawer.getByRole('button', { name: 'Remove' }).click();
-  await hiresDrawer.getByRole('button', { name: 'Confirm Remove' }).click();
+  await expect(hiresDrawer.getByText('Ahmed Edited')).toBeVisible();
+  await expect(
+    hiresDrawer.getByRole('button', { name: 'Remove', exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    hiresDrawer.getByRole('button', { name: 'Undo', exact: true }),
+  ).toHaveCount(0);
   await hiresDrawer.getByRole('button', { name: 'Close hires drawer' }).click();
 
-  await expect(repCard).toContainText('1 active');
-  await expect(repCard).toContainText('1 vacant');
-
-  // 8. Re-import exported Hires (.xlsx) and verify round-trip restores utilization
+  // 8. Re-import exported Hires (.xlsx) and verify round-trip restores Ahmed Hassan
   await page.getByRole('button', { name: 'Export' }).click();
   await expect(exportDialog).toBeVisible();
   await exportDialog.getByTestId('import-hires-input').setInputFiles(exportedPath);
@@ -283,6 +305,10 @@ test('end-to-end SFU workflow: upload, hire, DQ, export/import, dark mode', asyn
     .click();
   await expect(exportDialog.getByText(/Imported 1 hire/i)).toBeVisible();
   await exportDialog.getByRole('button', { name: 'Close export modal' }).click();
+
+  await page.getByRole('button', { name: /^Hires/i }).click();
+  await expect(hiresDrawer.getByText('Ahmed Hassan')).toBeVisible();
+  await hiresDrawer.getByRole('button', { name: 'Close hires drawer' }).click();
 
   await expect(repCard).toContainText('2 active');
   await expect(repCard).toContainText('0 vacant');
@@ -298,7 +324,7 @@ test('end-to-end SFU workflow: upload, hire, DQ, export/import, dark mode', asyn
   await expect(repCard).toContainText('2 active');
 });
 
-test('org tree fullscreen mode keeps toolbar, breadcrumb, search, line filter and supports layered Escape', async ({
+test('org tree fullscreen mode keeps toolbar, search, line filter, hides breadcrumb, and supports layered Escape', async ({
   page,
 }) => {
   await page.goto('/');
@@ -316,14 +342,15 @@ test('org tree fullscreen mode keeps toolbar, breadcrumb, search, line filter an
   const controls = page.locator('.react-flow__controls');
   const minimap = page.locator('.react-flow__minimap');
 
+  await expect(breadcrumb).toBeVisible();
   await expandAllBtn.click();
   await fullscreenBtn.click();
 
   await expect(fullscreenRoot).toBeVisible();
-  // Toolbar, breadcrumb, compact Search, and Line filter stay visible in fullscreen
+  // Toolbar, compact Search, and Line filter stay visible in fullscreen; breadcrumb is hidden
   await expect(toolbar).toBeVisible();
   await expect(expandAllBtn).toBeVisible();
-  await expect(breadcrumb).toBeVisible();
+  await expect(breadcrumb).toHaveCount(0);
   await expect(exitFullscreenBtn).toBeVisible();
   await expect(
     toolbar.getByRole('textbox', { name: 'Search position by name' }),
@@ -351,14 +378,17 @@ test('org tree fullscreen mode keeps toolbar, breadcrumb, search, line filter an
   await expect(fullscreenRoot).toHaveCount(0);
   await expect(expandAllBtn).toBeVisible();
   await expect(fullscreenBtn).toBeVisible();
+  await expect(breadcrumb).toBeVisible();
 
   // Re-enter fullscreen and exit using the toolbar Exit fullscreen button
   await fullscreenBtn.click();
   await expect(fullscreenRoot).toBeVisible();
+  await expect(breadcrumb).toHaveCount(0);
   await exitFullscreenBtn.click();
   await expect(fullscreenRoot).toHaveCount(0);
   await expect(expandAllBtn).toBeVisible();
   await expect(fullscreenBtn).toBeVisible();
+  await expect(breadcrumb).toBeVisible();
 });
 
 test('primary header stays single-row with Upload dropdown at 1440px and 1100px', async ({
@@ -538,7 +568,7 @@ test('fixed-height canvas avoids double scrolling, shows breadcrumb and pinned H
   expect(bytes[3]).toBe(0x47);
 });
 
-test('TV mode enlarges toolbar/breadcrumb, enforces zoom >= 1.0, and preserves unsaved dialog input on native fullscreen exit', async ({
+test('TV mode enlarges toolbar, hides breadcrumb, enforces zoom >= 1.0, and preserves unsaved dialog input on native fullscreen exit', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -551,8 +581,8 @@ test('TV mode enlarges toolbar/breadcrumb, enforces zoom >= 1.0, and preserves u
   const tvBtn = page.getByRole('button', { name: 'TV mode' });
   const fullscreenRoot = page.locator('[data-org-fullscreen="true"]');
 
+  await expect(breadcrumb).toBeVisible();
   const normalToolbarH = (await toolbar.boundingBox())!.height;
-  const normalBreadcrumbH = (await breadcrumb.boundingBox())!.height;
 
   // Enter TV mode
   await tvBtn.click();
@@ -562,11 +592,10 @@ test('TV mode enlarges toolbar/breadcrumb, enforces zoom >= 1.0, and preserves u
   await expect(tvBtn).toHaveAttribute('aria-pressed', 'true');
   await expect(fullscreenRoot).toHaveAttribute('data-tv-mode', 'true');
 
-  // Toolbar and breadcrumb are enlarged in TV mode
+  // Toolbar is enlarged and breadcrumb is hidden in TV mode
   const tvToolbarH = (await toolbar.boundingBox())!.height;
-  const tvBreadcrumbH = (await breadcrumb.boundingBox())!.height;
   expect(tvToolbarH).toBeGreaterThan(normalToolbarH);
-  expect(tvBreadcrumbH).toBeGreaterThan(normalBreadcrumbH);
+  await expect(breadcrumb).toHaveCount(0);
 
   // Viewport scale in TV mode is >= 1.0
   const tvZoom = await page.evaluate(() => {
@@ -605,11 +634,12 @@ test('TV mode enlarges toolbar/breadcrumb, enforces zoom >= 1.0, and preserves u
 
   await page.waitForTimeout(100);
 
-  // Dialog remains open with unsaved input intact while TV mode turns off
+  // Dialog remains open with unsaved input intact while TV mode turns off and breadcrumb returns
   await expect(detailDialog).toBeVisible();
   await expect(nameInput).toHaveValue('Unsaved Candidate');
   await expect(fullscreenRoot).toHaveCount(0);
   await expect(tvBtn).toHaveAttribute('aria-pressed', 'false');
+  await expect(breadcrumb).toBeVisible();
 
   // Close dialog cleanly with Escape now that native fullscreen exit guard has elapsed
   await page.waitForTimeout(250);

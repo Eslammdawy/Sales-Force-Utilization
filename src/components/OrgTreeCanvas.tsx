@@ -949,77 +949,61 @@ function OrgTreeInner() {
         </div>
       </div>
 
-      {/* Always-visible slim breadcrumb bar directly below the toolbar */}
-      <nav
-        aria-label="Org tree breadcrumb"
-        data-testid="org-tree-breadcrumb"
-        className={cn(
-          'relative z-20 shrink-0 flex items-center gap-1 overflow-x-auto border-b border-slate-200 dark:border-slate-800 bg-slate-50/95 dark:bg-slate-900/70',
-          isTvMode ? 'px-5 h-11 text-sm' : 'px-4 h-8 text-xs',
-        )}
-      >
-        <button
-          type="button"
-          onClick={() => collapseToBreadcrumbNode(null)}
-          className={cn(
-            'shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500',
-            breadcrumbTrail.items.length === 0 && !breadcrumbTrail.statusLabel
-              ? 'text-slate-900 dark:text-slate-100'
-              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white',
-          )}
+      {/* Slim breadcrumb bar directly below the toolbar (normal mode only) */}
+      {!isFullscreen && !isTvMode && (
+        <nav
+          aria-label="Org tree breadcrumb"
+          data-testid="org-tree-breadcrumb"
+          className="relative z-20 shrink-0 flex items-center gap-1 overflow-x-auto border-b border-slate-200 dark:border-slate-800 bg-slate-50/95 dark:bg-slate-900/70 px-4 h-8 text-xs"
         >
-          All BUMs
-        </button>
+          <button
+            type="button"
+            onClick={() => collapseToBreadcrumbNode(null)}
+            className={cn(
+              'shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500',
+              breadcrumbTrail.items.length === 0 && !breadcrumbTrail.statusLabel
+                ? 'text-slate-900 dark:text-slate-100'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white',
+            )}
+          >
+            All BUMs
+          </button>
 
-        {breadcrumbTrail.statusLabel && (
-          <>
-            <ChevronRight
-              className={cn(
-                'shrink-0 text-slate-400',
-                isTvMode ? 'h-4 w-4' : 'h-3.5 w-3.5',
-              )}
-            />
-            <span className="shrink-0 whitespace-nowrap font-semibold text-indigo-700 dark:text-indigo-300">
-              {breadcrumbTrail.statusLabel}
-            </span>
-          </>
-        )}
+          {breadcrumbTrail.statusLabel && (
+            <>
+              <ChevronRight className="shrink-0 text-slate-400 h-3.5 w-3.5" />
+              <span className="shrink-0 whitespace-nowrap font-semibold text-indigo-700 dark:text-indigo-300">
+                {breadcrumbTrail.statusLabel}
+              </span>
+            </>
+          )}
 
-        {breadcrumbTrail.items.map((item, idx) => {
-          const isLast = idx === breadcrumbTrail.items.length - 1;
-          return (
-            <div key={item.id} className="inline-flex items-center gap-1 shrink-0">
-              <ChevronRight
-                className={cn(
-                  'shrink-0 text-slate-400',
-                  isTvMode ? 'h-4 w-4' : 'h-3.5 w-3.5',
-                )}
-              />
-              <button
-                type="button"
-                onClick={() => collapseToBreadcrumbNode(item.id)}
-                aria-current={isLast ? 'page' : undefined}
-                className={cn(
-                  'inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500',
-                  isLast
-                    ? 'font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60'
-                    : 'font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white',
-                )}
-              >
-                <span
+          {breadcrumbTrail.items.map((item, idx) => {
+            const isLast = idx === breadcrumbTrail.items.length - 1;
+            return (
+              <div key={item.id} className="inline-flex items-center gap-1 shrink-0">
+                <ChevronRight className="shrink-0 text-slate-400 h-3.5 w-3.5" />
+                <button
+                  type="button"
+                  onClick={() => collapseToBreadcrumbNode(item.id)}
+                  aria-current={isLast ? 'page' : undefined}
                   className={cn(
-                    'rounded bg-slate-200/80 dark:bg-slate-800 px-1 font-bold text-slate-600 dark:text-slate-300',
-                    isTvMode ? 'text-xs' : 'text-[10px]',
+                    'inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500',
+                    isLast
+                      ? 'font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60'
+                      : 'font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white',
                   )}
                 >
-                  {item.level}
-                </span>
-                <span>{item.label}</span>
-              </button>
-            </div>
-          );
-        })}
-      </nav>
+                  <span className="rounded bg-slate-200/80 dark:bg-slate-800 px-1 font-bold text-slate-600 dark:text-slate-300 text-[10px]">
+                    {item.level}
+                  </span>
+                  <span>{item.label}</span>
+                </button>
+              </div>
+            );
+          })}
+        </nav>
+      )}
 
       {/* Snapshot readability warning / error bar */}
       {snapshotWarningPlan && (
